@@ -1,6 +1,6 @@
 {
-  "versionCode": 6,
-  "versionName": "1.4.0",
-  "apkUrl": "",
-  "notes": "Ya tenemos actualizaciones automaticas!"
+  "versionCode": 7,
+  "versionName": "1.4.1",
+  "apkUrl": "https://raw.githubusercontent.com/AlejandroG-code/ode-playlists/main/dist/OdePlaylists.apk",
+  "notes": "Actualizaciones OTA preconfiguradas (AlejandroG-code/ode-playlists)"
 }

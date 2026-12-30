@@ -33,6 +33,7 @@ import java.nio.charset.StandardCharsets;
  */
 public final class AppUpdater {
     public static final String EXTRA_OPEN_UPDATE = "open_update_dialog";
+    public static final String DEFAULT_UPDATE_SOURCE = "AlejandroG-code/ode-playlists";
     public static final String CHANNEL_ID = "ode_updates";
     private static final int NOTIFICATION_ID = 4201;
     private static final int JOB_ID = 4202;
@@ -69,7 +70,7 @@ public final class AppUpdater {
     }
 
     public String getUpdateSource() {
-        return prefs.getString("update_source", "").trim();
+        return prefs.getString("update_source", DEFAULT_UPDATE_SOURCE).trim();
     }
 
     public void setUpdateSource(String source) {
