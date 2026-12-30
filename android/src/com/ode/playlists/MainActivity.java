@@ -1318,6 +1318,7 @@ public final class MainActivity extends Activity {
         settingsExcludedVal = addSettingsRow(page, "EXCLUIR PLAYLISTS", "0 activas", false, this::showFiltersDialog);
         settingsBlacklistVal = addSettingsRow(page, "LISTA NEGRA", "0 bloqueadas", false, this::showBlacklistDialog);
         settingsUpdateBadge = addSettingsRow(page, "ACTUALIZACIÓN", "v" + updater.getInstalledVersionName(), true, this::onSettingsUpdateRowClicked);
+        addSettingsRow(page, "NOVEDADES (CHANGELOG)", "Ver cambios ›", false, this::showChangelogDialog);
         settingsAccountVal = addSettingsRow(page, "CUENTA SPOTIFY", "Configurar", false, this::showConnectDialog);
 
         scroll.addView(page);
@@ -1707,6 +1708,40 @@ public final class MainActivity extends Activity {
 
     // ── Dialogs (Theme Picker, Track Actions, Filters, Blacklist, Account) ───
 
+    private void showChangelogDialog() {
+        String log =
+            "v1.6.0 — 35 temas exclusivos + Changelog\n"
+            + "• Reemplazados todos los estilos por tus 35 paletas curadas: 20 Oscuros, 5 Claros y 10 Pastel suave (sincronizados con PC).\n"
+            + "• Selector de temas agrupado por categoría con vista previa de color primario y secundario.\n"
+            + "• Nuevo apartado de Novedades (Changelog) en Ajustes y CHANGELOG.md en el repo.\n\n"
+            + "v1.5.0 — Rediseño UX ultra simple + OTA automático\n"
+            + "• Pantalla Crear con tarjetas visuales de vibra (Chill, Energía, Enfoque, Nostalgia, Fiesta, Sorpréndeme) y avatares circulares de tus artistas.\n"
+            + "• Gráfica real de barras verticales con tus playlists más grandes en Biblioteca.\n"
+            + "• Pantalla Ajustes limpia y actualizaciones OTA automáticas sin configurar repositorio.\n\n"
+            + "v1.4.0 — Dashboard morado PC + UI móvil\n"
+            + "• Nuevo dashboard de 2 columnas en PC con Top Artistas, gráfica de Estadísticas y cuadrícula de Tus Playlists.\n\n"
+            + "v1.3.0 — Actualizaciones OTA en Android\n"
+            + "• Revisión en segundo plano, notificaciones y descarga/instalación directa dentro de la app.\n\n"
+            + "v1.2.0 — Ode Playlist Studio completo en Android\n"
+            + "• Portadas las funciones de escritorio: Descubrir, Deep Cuts, Estrenos 90d, Combinar (Unión/Intersección/Diferencia), Pegar Lista, Mi Lista, Filtros y Lista Negra.\n\n"
+            + "v1.1.0 — Corrección API Spotify 2026 y estabilidad\n"
+            + "• Migración a /playlists/{id}/items y /me/playlists, lectura de Canciones que te gustan, fix de crash en Android 8–12 y soporte edge-to-edge en Android 15.";
+
+        ScrollView sc = new ScrollView(this);
+        TextView tv = new TextView(this);
+        tv.setText(log);
+        tv.setTextColor(theme.text);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+        tv.setPadding(dp(20), dp(14), dp(20), dp(14));
+        sc.addView(tv);
+
+        new AlertDialog.Builder(this, dialogThemeId())
+            .setTitle("Novedades (Changelog)")
+            .setView(sc)
+            .setPositiveButton("Cerrar", null)
+            .show();
+    }
+
     private void showThemePickerDialog() {
         ScrollView scroll = new ScrollView(this);
         LinearLayout list = new LinearLayout(this);
@@ -1714,52 +1749,78 @@ public final class MainActivity extends Activity {
         list.setPadding(dp(16), dp(10), dp(16), dp(10));
 
         final AlertDialog[] dlgRef = new AlertDialog[1];
-        for (final UiThemes.Theme t : UiThemes.ALL) {
-            LinearLayout row = new LinearLayout(this);
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(Gravity.CENTER_VERTICAL);
-            row.setPadding(dp(12), dp(10), dp(12), dp(10));
-            boolean isCurrent = t.name.equals(theme.name);
-            row.setBackground(isCurrent
-                ? pillOutlined(t.bg, t.accent, 14, 2.0f)
-                : pillOutlined(t.bg, t.border, 14, 1.0f));
-
-            View dot = new View(this);
-            dot.setBackground(circleOutlined(t.accent, t.text, 1.0f));
-            LinearLayout.LayoutParams dLp = new LinearLayout.LayoutParams(dp(20), dp(20));
-            dLp.setMarginEnd(dp(10));
-            row.addView(dot, dLp);
-
-            TextView nameTv = new TextView(this);
-            nameTv.setText(t.name);
-            nameTv.setTextColor(t.text);
-            nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-            nameTv.setTypeface(isCurrent ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
-            row.addView(nameTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-
-            if (isCurrent) {
-                TextView chk = new TextView(this);
-                chk.setText("✓");
-                chk.setTextColor(t.accent);
-                chk.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-                chk.setTypeface(Typeface.DEFAULT_BOLD);
-                row.addView(chk);
-            }
-
-            row.setOnClickListener(v -> {
-                if (dlgRef[0] != null) dlgRef[0].dismiss();
-                applyThemeLive(t);
-            });
-
-            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+        String[][] groups = {
+            {UiThemes.CAT_DARK, "🌑  OSCUROS (20)"},
+            {UiThemes.CAT_LIGHT, "☀️  CLAROS (5)"},
+            {UiThemes.CAT_PASTEL, "🌸  PASTEL SUAVE (10)"}
+        };
+        for (String[] g : groups) {
+            TextView catHdr = new TextView(this);
+            catHdr.setText(g[1]);
+            catHdr.setTextColor(theme.muted);
+            catHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            catHdr.setTypeface(Typeface.DEFAULT_BOLD);
+            catHdr.setLetterSpacing(0.08f);
+            LinearLayout.LayoutParams chLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            rLp.bottomMargin = dp(7);
-            list.addView(row, rLp);
+            chLp.topMargin = dp(8);
+            chLp.bottomMargin = dp(6);
+            list.addView(catHdr, chLp);
+
+            for (final UiThemes.Theme t : UiThemes.ALL) {
+                if (!g[0].equals(t.category)) continue;
+                LinearLayout row = new LinearLayout(this);
+                row.setOrientation(LinearLayout.HORIZONTAL);
+                row.setGravity(Gravity.CENTER_VERTICAL);
+                row.setPadding(dp(12), dp(10), dp(12), dp(10));
+                boolean isCurrent = t.name.equals(theme.name);
+                row.setBackground(isCurrent
+                    ? pillOutlined(t.bg, t.accent, 14, 2.0f)
+                    : pillOutlined(t.bg, t.border, 14, 1.0f));
+
+                View dot1 = new View(this);
+                dot1.setBackground(circleOutlined(t.accent, t.text, 0.8f));
+                LinearLayout.LayoutParams d1Lp = new LinearLayout.LayoutParams(dp(18), dp(18));
+                d1Lp.setMarginEnd(dp(5));
+                row.addView(dot1, d1Lp);
+
+                View dot2 = new View(this);
+                dot2.setBackground(circleOutlined(t.secondary, t.text, 0.8f));
+                LinearLayout.LayoutParams d2Lp = new LinearLayout.LayoutParams(dp(14), dp(14));
+                d2Lp.setMarginEnd(dp(10));
+                row.addView(dot2, d2Lp);
+
+                TextView nameTv = new TextView(this);
+                nameTv.setText(t.name);
+                nameTv.setTextColor(t.text);
+                nameTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+                nameTv.setTypeface(isCurrent ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+                row.addView(nameTv, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+                if (isCurrent) {
+                    TextView chk = new TextView(this);
+                    chk.setText("✓");
+                    chk.setTextColor(t.accent);
+                    chk.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
+                    chk.setTypeface(Typeface.DEFAULT_BOLD);
+                    row.addView(chk);
+                }
+
+                row.setOnClickListener(v -> {
+                    if (dlgRef[0] != null) dlgRef[0].dismiss();
+                    applyThemeLive(t);
+                });
+
+                LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+                rLp.bottomMargin = dp(6);
+                list.addView(row, rLp);
+            }
         }
         scroll.addView(list);
 
         dlgRef[0] = new AlertDialog.Builder(this, dialogThemeId())
-            .setTitle("Elige tu tema")
+            .setTitle("Estilos (35 temas)")
             .setView(scroll)
             .setNegativeButton("Cerrar", null)
             .show();

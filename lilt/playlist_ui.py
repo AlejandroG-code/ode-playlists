@@ -323,7 +323,7 @@ class PlaylistStudioWindow(QWidget):
         self.setStyleSheet(_STYLESHEET)
 
         self._settings = settings or shared_settings()
-        self._current_theme_name = str(self._settings.get("uiTheme", "Midnight Purple"))
+        self._current_theme_name = str(self._settings.get("uiTheme", "Nebulosa"))
         self._get_now_playing = get_now_playing
         self._auth: SpotifyAuth | None = None
         self._client: SpotifyClient | None = None
@@ -692,11 +692,20 @@ class PlaylistStudioWindow(QWidget):
 
     def _on_open_theme_menu(self) -> None:
         menu = QMenu(self)
-        for tname in UI_THEMES:
-            act = QAction(tname, menu, checkable=True)
-            act.setChecked(tname == self._current_theme_name)
-            act.triggered.connect(lambda _=False, n=tname: self._select_studio_theme(n))
-            menu.addAction(act)
+        categories = (
+            ("Oscuros", "🌑  Oscuros (20)"),
+            ("Claros", "☀️  Claros (5)"),
+            ("Pastel suave", "🌸  Pastel suave (10)"),
+        )
+        for cat_key, cat_label in categories:
+            sub = menu.addMenu(cat_label)
+            for tname, th in UI_THEMES.items():
+                if th.category != cat_key:
+                    continue
+                act = QAction(tname, sub, checkable=True)
+                act.setChecked(tname == self._current_theme_name)
+                act.triggered.connect(lambda _=False, n=tname: self._select_studio_theme(n))
+                sub.addAction(act)
         menu.exec(self._top_theme_btn.mapToGlobal(self._top_theme_btn.rect().bottomLeft()))
 
     def _select_studio_theme(self, theme_name: str) -> None:

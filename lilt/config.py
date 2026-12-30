@@ -33,7 +33,7 @@ DEFAULTS: dict[str, Any] = {
     "windowH": 600,
     "spotifyClientId": "",
     "spotifyRedirectUri": "http://127.0.0.1:8888/callback",
-    "uiTheme": "Midnight Purple",
+    "uiTheme": "Nebulosa",
 }
 
 

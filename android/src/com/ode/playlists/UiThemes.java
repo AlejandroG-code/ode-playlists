@@ -5,16 +5,21 @@ import android.content.SharedPreferences;
 import android.graphics.Color;
 
 /**
- * All 18 Ode UI themes synchronized with desktop (lilt/ui_themes.py),
- * defaulting to Minimal Light (Reference Image 1 aesthetic) on Android.
+ * Exact 35 curated Ode UI themes (20 Oscuros, 5 Claros, 10 Pastel suave)
+ * synchronized 1-to-1 with desktop (lilt/ui_themes.py).
  */
 public final class UiThemes {
     private static final String PREFS = "ode_theme_prefs";
     private static final String KEY_THEME = "ui_theme";
-    public static final String DEFAULT_ANDROID_THEME = "Minimal Light";
+    public static final String DEFAULT_ANDROID_THEME = "Nieve";
+
+    public static final String CAT_DARK = "Oscuros";
+    public static final String CAT_LIGHT = "Claros";
+    public static final String CAT_PASTEL = "Pastel suave";
 
     public static final class Theme {
         public final String name;
+        public final String category;
         public final boolean isLight;
         public final int bg;
         public final int sidebar;
@@ -24,152 +29,108 @@ public final class UiThemes {
         public final int text;
         public final int muted;
         public final int accent;
+        public final int secondary;
         public final int accentFg;
         public final int accentSoftBg;
         public final int dangerBg;
         public final int dangerFg;
 
         public Theme(
-            String name, boolean isLight,
-            String bg, String sidebar, String card, String inputBg, String border,
-            String text, String muted, String accent, String accentFg, String accentSoftBg,
-            String dangerBg, String dangerFg
+            String name, String category,
+            String bgHex, String surfaceHex, String textHex, String primaryHex, String secondaryHex
         ) {
             this.name = name;
-            this.isLight = isLight;
-            this.bg = Color.parseColor(bg);
-            this.sidebar = Color.parseColor(sidebar);
-            this.card = Color.parseColor(card);
-            this.inputBg = Color.parseColor(inputBg);
-            this.border = Color.parseColor(border);
-            this.text = Color.parseColor(text);
-            this.muted = Color.parseColor(muted);
-            this.accent = Color.parseColor(accent);
-            this.accentFg = Color.parseColor(accentFg);
-            this.accentSoftBg = Color.parseColor(accentSoftBg);
-            this.dangerBg = Color.parseColor(dangerBg);
-            this.dangerFg = Color.parseColor(dangerFg);
+            this.category = category;
+            this.bg = Color.parseColor(bgHex);
+            int surface = Color.parseColor(surfaceHex);
+            this.text = Color.parseColor(textHex);
+            this.accent = Color.parseColor(primaryHex);
+            this.secondary = Color.parseColor(secondaryHex);
+            this.isLight = luminance(this.bg) > 0.55;
+            this.sidebar = surface;
+            this.card = surface;
+            this.inputBg = isLight ? blend(surface, Color.WHITE, 0.45f) : blend(this.bg, surface, 0.55f);
+            this.border = blend(surface, this.text, isLight ? 0.14f : 0.16f);
+            this.muted = blend(this.text, this.bg, 0.36f);
+            this.accentFg = luminance(this.accent) > 0.60 ? Color.parseColor("#111318") : Color.WHITE;
+            this.accentSoftBg = blend(this.bg, this.accent, isLight ? 0.18f : 0.22f);
+            this.dangerBg = Color.parseColor(isLight ? "#FCE7E9" : "#361B22");
+            this.dangerFg = Color.parseColor(isLight ? "#C62828" : "#FF6B81");
         }
     }
 
     public static final Theme[] ALL = {
-        new Theme(
-            "Minimal Light", true,
-            "#FFFFFF", "#F4F4F4", "#FFFFFF", "#F3F3F3", "#E0E0E0",
-            "#111111", "#6E6E6E", "#111111", "#FFFFFF", "#EAEAEA",
-            "#FDECEC", "#C62828"
-        ),
-        new Theme(
-            "Midnight Purple", false,
-            "#0E1019", "#151726", "#181B2C", "#1E2236", "#262A42",
-            "#F3F4FA", "#8B90B2", "#5B5CE6", "#FFFFFF", "#25274D",
-            "#351B28", "#FF6B81"
-        ),
-        new Theme(
-            "Spotify Obsidian", false,
-            "#090B0E", "#0F1217", "#13171E", "#0C0F14", "#1F2530",
-            "#F3F4F6", "#8E98A8", "#1ED760", "#06120A", "#162B1E",
-            "#29181B", "#FCA5A5"
-        ),
-        new Theme(
-            "Catppuccin Mocha", false,
-            "#11111B", "#181825", "#1E1E2E", "#181825", "#313244",
-            "#CDD6F4", "#A6ADC8", "#CBA6F7", "#11111B", "#2A2438",
-            "#361E27", "#F38BA8"
-        ),
-        new Theme(
-            "Catppuccin Latte", true,
-            "#EFF1F5", "#E6E9EF", "#FFFFFF", "#F8FAFC", "#CCD0DA",
-            "#4C4F69", "#6C6F85", "#8839EF", "#FFFFFF", "#EAE0FA",
-            "#F8DCE0", "#D20F39"
-        ),
-        new Theme(
-            "Tokyo Night", false,
-            "#16161E", "#1A1B26", "#1F2335", "#16161E", "#292E42",
-            "#C0CAF5", "#7AA2F7", "#7AA2F7", "#15161E", "#232B42",
-            "#341E28", "#F7768E"
-        ),
-        new Theme(
-            "Dracula", false,
-            "#1E1F29", "#242633", "#282A36", "#1E1F29", "#44475A",
-            "#F8F8F2", "#A4B0D6", "#BD93F9", "#1E1F29", "#342C4A",
-            "#3B1F2B", "#FF5555"
-        ),
-        new Theme(
-            "Nord", false,
-            "#242933", "#2E3440", "#3B4252", "#2E3440", "#4C566A",
-            "#ECEFF4", "#A3B1C6", "#88C0D0", "#242933", "#354652",
-            "#42282D", "#BF616A"
-        ),
-        new Theme(
-            "Gruvbox Dark", false,
-            "#1D2021", "#282828", "#32302F", "#282828", "#504945",
-            "#EBDBB2", "#A89984", "#FABD2F", "#1D2021", "#3D3522",
-            "#3C2222", "#FB4934"
-        ),
-        new Theme(
-            "One Dark Pro", false,
-            "#21252B", "#282C34", "#2C313C", "#21252B", "#3E4451",
-            "#ABB2BF", "#7F848E", "#61AFEF", "#181C22", "#243445",
-            "#3A2326", "#E06C75"
-        ),
-        new Theme(
-            "Monokai Pro", false,
-            "#221F22", "#2D2A2E", "#363338", "#221F22", "#49464B",
-            "#FCFCFA", "#939293", "#FFD866", "#221F22", "#3F3828",
-            "#3F2429", "#FF6188"
-        ),
-        new Theme(
-            "Rosé Pine", false,
-            "#191724", "#1F1D2E", "#26233A", "#191724", "#403D52",
-            "#E0DEF4", "#908CAA", "#EBBCBA", "#191724", "#382B36",
-            "#3A202D", "#EB6F92"
-        ),
-        new Theme(
-            "Everforest Dark", false,
-            "#232A2E", "#2D353B", "#343F44", "#232A2E", "#475258",
-            "#D3C6AA", "#9DA9A0", "#A7C080", "#232A2E", "#323F33",
-            "#402A2C", "#E67E80"
-        ),
-        new Theme(
-            "Kanagawa", false,
-            "#16161D", "#1F1F28", "#2A2A37", "#16161D", "#363646",
-            "#DCD7BA", "#9CABCA", "#7E9CD8", "#16161D", "#252C3D",
-            "#3B2228", "#E46876"
-        ),
-        new Theme(
-            "SynthWave '84", false,
-            "#1A1528", "#241B35", "#2B213A", "#1A1528", "#463465",
-            "#F4EEF8", "#B5A5D6", "#FF7EDB", "#1A1528", "#3E2347",
-            "#421D32", "#FE4450"
-        ),
-        new Theme(
-            "GitHub Dark Dimmed", false,
-            "#1C2128", "#22272E", "#2D333B", "#1C2128", "#373E47",
-            "#ADBAC7", "#768390", "#539BF5", "#1C2128", "#223247",
-            "#3C2326", "#F47067"
-        ),
-        new Theme(
-            "Ayu Mirage", false,
-            "#171B24", "#1F2430", "#242B38", "#171B24", "#333C4D",
-            "#CBCCC6", "#707A8C", "#FFCC66", "#171B24", "#383226",
-            "#3C2428", "#F28779"
-        ),
-        new Theme(
-            "Solarized Light", true,
-            "#FDF6E3", "#EEE8D5", "#F5EFDC", "#FFFFFF", "#D6CEB8",
-            "#073642", "#586E75", "#268BD2", "#FFFFFF", "#DCEBF5",
-            "#F8DFDC", "#DC322F"
-        )
+        // Oscuros (20)
+        new Theme("Carbón Neón", CAT_DARK, "#121212", "#1E1E1E", "#EAEAEA", "#00E5FF", "#FF4081"),
+        new Theme("Medianoche", CAT_DARK, "#0B1020", "#151C32", "#E1E7F5", "#6C8CFF", "#B48CFF"),
+        new Theme("Bosque Nocturno", CAT_DARK, "#0F1A14", "#18271E", "#DCE8DF", "#5FD38D", "#D9B86C"),
+        new Theme("Obsidiana", CAT_DARK, "#0D0D0F", "#19191D", "#F2F2F2", "#8B5CF6", "#22D3EE"),
+        new Theme("Brasa", CAT_DARK, "#1A1110", "#271A18", "#F1E3DD", "#FF6B35", "#FFC15E"),
+        new Theme("Abismo", CAT_DARK, "#06141B", "#0E232E", "#D5ECF2", "#1FB6C9", "#7EE8B5"),
+        new Theme("Vino Tinto", CAT_DARK, "#1B0E14", "#2A1620", "#F3E1E8", "#E0527A", "#F2A65A"),
+        new Theme("Synthwave", CAT_DARK, "#1A1033", "#261847", "#F4E9FF", "#FF2E97", "#2DE2E6"),
+        new Theme("Grafito", CAT_DARK, "#1C1F24", "#272B32", "#D7DAE0", "#61AFEF", "#98C379"),
+        new Theme("Café Espresso", CAT_DARK, "#17120F", "#231C17", "#EBDFD3", "#C8905A", "#8FB996"),
+        new Theme("Aurora", CAT_DARK, "#0C1418", "#152228", "#E0F2EF", "#4FFFB0", "#9D7BFF"),
+        new Theme("Terminal", CAT_DARK, "#050805", "#0E150E", "#C8F7C5", "#39FF14", "#A3E635"),
+        new Theme("Nebulosa", CAT_DARK, "#130F26", "#1F1A3A", "#E8E4FA", "#A78BFA", "#F472B6"),
+        new Theme("Acero Azul", CAT_DARK, "#10171F", "#1A2430", "#D6E0EA", "#4C9BE8", "#94B4D1"),
+        new Theme("Oro Negro", CAT_DARK, "#0E0E0C", "#1A1915", "#EFEAD8", "#D4AF37", "#B8975A"),
+        new Theme("Cereza Eléctrica", CAT_DARK, "#140A0C", "#211114", "#FAE8EA", "#FF3B5C", "#FF8FA3"),
+        new Theme("Musgo", CAT_DARK, "#171A12", "#22261A", "#E3E6D3", "#A3B65C", "#D9925B"),
+        new Theme("Tinta China", CAT_DARK, "#111118", "#1C1C27", "#DCDCE5", "#E85D4A", "#7A9CC6"),
+        new Theme("Glaciar Nocturno", CAT_DARK, "#161C26", "#212A37", "#E5EDF5", "#88C9E8", "#A8D8C8"),
+        new Theme("Ultravioleta", CAT_DARK, "#0F0720", "#1B0F35", "#EDE5FF", "#9B30FF", "#00F5D4"),
+
+        // Claros (5)
+        new Theme("Nieve", CAT_LIGHT, "#FFFFFF", "#F4F6F8", "#1A1D21", "#2563EB", "#7C3AED"),
+        new Theme("Papel", CAT_LIGHT, "#FCFAF5", "#F2EEE4", "#2B2A27", "#B45309", "#0F766E"),
+        new Theme("Menta Fresca", CAT_LIGHT, "#F7FDFB", "#E8F7F1", "#10261F", "#059669", "#0284C7"),
+        new Theme("Cítrico", CAT_LIGHT, "#FFFDF5", "#FFF4D1", "#27200D", "#EA580C", "#CA8A04"),
+        new Theme("Cielo Abierto", CAT_LIGHT, "#F8FBFF", "#EAF2FD", "#0F1E33", "#0369A1", "#DB2777"),
+
+        // Pastel suave (10)
+        new Theme("Lavanda", CAT_PASTEL, "#EEEAF6", "#E3DDF0", "#3B3552", "#8E7CC3", "#C38EB4"),
+        new Theme("Durazno", CAT_PASTEL, "#F8EAE1", "#F1DCCF", "#4A362E", "#D98E73", "#C9A66B"),
+        new Theme("Salvia", CAT_PASTEL, "#E8EEE6", "#DAE4D7", "#2F3D32", "#7A9E7E", "#B5A27A"),
+        new Theme("Algodón de Azúcar", CAT_PASTEL, "#F6E8EF", "#EFD9E5", "#46303D", "#CF7FA5", "#7FA9CF"),
+        new Theme("Brisa", CAT_PASTEL, "#E5EFF4", "#D5E5ED", "#2B3C47", "#6A9FB8", "#8FBFAE"),
+        new Theme("Vainilla", CAT_PASTEL, "#F5F0DF", "#ECE4CB", "#423C28", "#BFA14A", "#9AAE7A"),
+        new Theme("Pistache", CAT_PASTEL, "#EBF1DD", "#DFE8CA", "#353D25", "#8FAA55", "#D4927A"),
+        new Theme("Coral Suave", CAT_PASTEL, "#F7E6E3", "#F0D5D1", "#4A2F2D", "#D9746C", "#6FA8A0"),
+        new Theme("Lila Niebla", CAT_PASTEL, "#ECE8EE", "#E0DAE4", "#3A3540", "#9A82A8", "#7F93B5"),
+        new Theme("Arena Rosada", CAT_PASTEL, "#F1E7E2", "#E7D9D2", "#43352F", "#B98478", "#8C9A86")
     };
 
     private UiThemes() {}
+
+    private static double luminance(int color) {
+        return (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) / 255.0;
+    }
+
+    private static int blend(int c1, int c2, float t) {
+        int r = Math.round(Color.red(c1) + (Color.red(c2) - Color.red(c1)) * t);
+        int g = Math.round(Color.green(c1) + (Color.green(c2) - Color.green(c1)) * t);
+        int b = Math.round(Color.blue(c1) + (Color.blue(c2) - Color.blue(c1)) * t);
+        return Color.rgb(clamp(r), clamp(g), clamp(b));
+    }
+
+    private static int clamp(int v) {
+        return Math.max(0, Math.min(255, v));
+    }
 
     public static Theme byName(String name) {
         if (name != null) {
             for (Theme t : ALL) {
                 if (t.name.equals(name)) return t;
             }
+        }
+        return byNameOrDefault(DEFAULT_ANDROID_THEME);
+    }
+
+    private static Theme byNameOrDefault(String name) {
+        for (Theme t : ALL) {
+            if (t.name.equals(name)) return t;
         }
         return ALL[0];
     }

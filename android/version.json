@@ -1,6 +1,6 @@
 {
-  "versionCode": 8,
-  "versionName": "1.5.0",
+  "versionCode": 9,
+  "versionName": "1.6.0",
   "apkUrl": "https://raw.githubusercontent.com/AlejandroG-code/ode-playlists/main/dist/OdePlaylists.apk",
-  "notes": "UX rediseñada: vibras visuales, artistas con avatar, gráfica real de playlists, ajustes limpios y OTA 100% automático"
+  "notes": "35 temas exclusivos (20 Oscuros, 5 Claros, 10 Pastel suave) sincronizados con PC + Changelog integrado"
 }

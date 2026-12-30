@@ -1,4 +1,4 @@
-"""18 curated UI themes (including Midnight Purple & Minimal Light) and Qt stylesheets for Ode."""
+"""35 curated UI themes (20 Oscuros, 5 Claros, 10 Pastel suave) and Qt stylesheets for Ode."""
 
 from __future__ import annotations
 
@@ -8,6 +8,8 @@ from dataclasses import dataclass
 @dataclass(slots=True, frozen=True)
 class UiTheme:
     name: str
+    category: str  # "Oscuros" | "Claros" | "Pastel suave"
+    is_light: bool
     bg: str
     sidebar: str
     card: str
@@ -16,6 +18,7 @@ class UiTheme:
     text: str
     muted: str
     accent: str
+    secondary: str
     accent_hover: str
     accent_fg: str
     accent_soft_bg: str
@@ -23,84 +26,108 @@ class UiTheme:
     danger_fg: str
 
 
-UI_THEMES: dict[str, UiTheme] = {
-    "Midnight Purple": UiTheme(
-        "Midnight Purple", "#0E1019", "#151726", "#181B2C", "#1E2236", "#262A42",
-        "#F3F4FA", "#8B90B2", "#5B5CE6", "#7071F5", "#FFFFFF", "#25274D", "#351B28", "#FF6B81",
-    ),
-    "Minimal Light": UiTheme(
-        "Minimal Light", "#F7F7F7", "#FFFFFF", "#FFFFFF", "#F2F2F2", "#E2E2E2",
-        "#121212", "#6E6E6E", "#121212", "#2C2C2C", "#FFFFFF", "#EAEAEA", "#FDECEC", "#C62828",
-    ),
-    "Spotify Obsidian": UiTheme(
-        "Spotify Obsidian", "#090B0E", "#0F1217", "#13171E", "#0C0F14", "#1F2530",
-        "#F3F4F6", "#8E98A8", "#1ED760", "#2EE46F", "#06120A", "#162B1E", "#29181B", "#FCA5A5",
-    ),
-    "Catppuccin Mocha": UiTheme(
-        "Catppuccin Mocha", "#11111B", "#181825", "#1E1E2E", "#181825", "#313244",
-        "#CDD6F4", "#A6ADC8", "#CBA6F7", "#D9BEFA", "#11111B", "#2A2438", "#361E27", "#F38BA8",
-    ),
-    "Catppuccin Latte": UiTheme(
-        "Catppuccin Latte", "#EFF1F5", "#E6E9EF", "#FFFFFF", "#F8FAFC", "#CCD0DA",
-        "#4C4F69", "#6C6F85", "#8839EF", "#9B56F5", "#FFFFFF", "#EAE0FA", "#F8DCE0", "#D20F39",
-    ),
-    "Tokyo Night": UiTheme(
-        "Tokyo Night", "#16161E", "#1A1B26", "#1F2335", "#16161E", "#292E42",
-        "#C0CAF5", "#7AA2F7", "#7AA2F7", "#89B4FA", "#15161E", "#232B42", "#341E28", "#F7768E",
-    ),
-    "Dracula": UiTheme(
-        "Dracula", "#1E1F29", "#242633", "#282A36", "#1E1F29", "#44475A",
-        "#F8F8F2", "#A4B0D6", "#BD93F9", "#CAA9FA", "#1E1F29", "#342C4A", "#3B1F2B", "#FF5555",
-    ),
-    "Nord": UiTheme(
-        "Nord", "#242933", "#2E3440", "#3B4252", "#2E3440", "#4C566A",
-        "#ECEFF4", "#A3B1C6", "#88C0D0", "#8FBCBB", "#242933", "#354652", "#42282D", "#BF616A",
-    ),
-    "Gruvbox Dark": UiTheme(
-        "Gruvbox Dark", "#1D2021", "#282828", "#32302F", "#282828", "#504945",
-        "#EBDBB2", "#A89984", "#FABD2F", "#FBD05B", "#1D2021", "#3D3522", "#3C2222", "#FB4934",
-    ),
-    "One Dark Pro": UiTheme(
-        "One Dark Pro", "#21252B", "#282C34", "#2C313C", "#21252B", "#3E4451",
-        "#ABB2BF", "#7F848E", "#61AFEF", "#7BC0F8", "#181C22", "#243445", "#3A2326", "#E06C75",
-    ),
-    "Monokai Pro": UiTheme(
-        "Monokai Pro", "#221F22", "#2D2A2E", "#363338", "#221F22", "#49464B",
-        "#FCFCFA", "#939293", "#FFD866", "#FFE28A", "#221F22", "#3F3828", "#3F2429", "#FF6188",
-    ),
-    "Rosé Pine": UiTheme(
-        "Rosé Pine", "#191724", "#1F1D2E", "#26233A", "#191724", "#403D52",
-        "#E0DEF4", "#908CAA", "#EBBCBA", "#F2CECC", "#191724", "#382B36", "#3A202D", "#EB6F92",
-    ),
-    "Everforest Dark": UiTheme(
-        "Everforest Dark", "#232A2E", "#2D353B", "#343F44", "#232A2E", "#475258",
-        "#D3C6AA", "#9DA9A0", "#A7C080", "#B8CF95", "#232A2E", "#323F33", "#402A2C", "#E67E80",
-    ),
-    "Kanagawa": UiTheme(
-        "Kanagawa", "#16161D", "#1F1F28", "#2A2A37", "#16161D", "#363646",
-        "#DCD7BA", "#9CABCA", "#7E9CD8", "#95B0E5", "#16161D", "#252C3D", "#3B2228", "#E46876",
-    ),
-    "SynthWave '84": UiTheme(
-        "SynthWave '84", "#1A1528", "#241B35", "#2B213A", "#1A1528", "#463465",
-        "#F4EEF8", "#B5A5D6", "#FF7EDB", "#FF9CE5", "#1A1528", "#3E2347", "#421D32", "#FE4450",
-    ),
-    "GitHub Dark Dimmed": UiTheme(
-        "GitHub Dark Dimmed", "#1C2128", "#22272E", "#2D333B", "#1C2128", "#373E47",
-        "#ADBAC7", "#768390", "#539BF5", "#6CB6FF", "#1C2128", "#223247", "#3C2326", "#F47067",
-    ),
-    "Ayu Mirage": UiTheme(
-        "Ayu Mirage", "#171B24", "#1F2430", "#242B38", "#171B24", "#333C4D",
-        "#CBCCC6", "#707A8C", "#FFCC66", "#FFD985", "#171B24", "#383226", "#3C2428", "#F28779",
-    ),
-    "Solarized Light": UiTheme(
-        "Solarized Light", "#FDF6E3", "#EEE8D5", "#F5EFDC", "#FFFFFF", "#D6CEB8",
-        "#073642", "#586E75", "#268BD2", "#379CE3", "#FFFFFF", "#DCEBF5", "#F8DFDC", "#DC322F",
-    ),
-}
+def _hex_to_rgb(h: str) -> tuple[int, int, int]:
+    s = h.lstrip("#")
+    return int(s[0:2], 16), int(s[2:4], 16), int(s[4:6], 16)
+
+
+def _rgb_to_hex(r: int, g: int, b: int) -> str:
+    return f"#{max(0, min(255, r)):02X}{max(0, min(255, g)):02X}{max(0, min(255, b)):02X}"
+
+
+def _blend(c1: str, c2: str, t: float) -> str:
+    r1, g1, b1 = _hex_to_rgb(c1)
+    r2, g2, b2 = _hex_to_rgb(c2)
+    return _rgb_to_hex(
+        round(r1 + (r2 - r1) * t),
+        round(g1 + (g2 - g1) * t),
+        round(b1 + (b2 - b1) * t),
+    )
+
+
+def _luminance(h: str) -> float:
+    r, g, b = _hex_to_rgb(h)
+    return (0.299 * r + 0.587 * g + 0.114 * b) / 255.0
+
+
+def _make(name: str, category: str, bg: str, surface: str, text: str, primary: str, secondary: str) -> UiTheme:
+    is_light = _luminance(bg) > 0.55
+    accent_fg = "#111318" if _luminance(primary) > 0.60 else "#FFFFFF"
+    accent_hover = _blend(primary, "#000000" if is_light else "#FFFFFF", 0.14)
+    border = _blend(surface, text, 0.14 if is_light else 0.16)
+    muted = _blend(text, bg, 0.36)
+    input_bg = _blend(bg, surface, 0.55) if not is_light else _blend(surface, "#FFFFFF", 0.45)
+    accent_soft_bg = _blend(bg, primary, 0.18 if is_light else 0.22)
+    danger_bg = "#FCE7E9" if is_light else "#361B22"
+    danger_fg = "#C62828" if is_light else "#FF6B81"
+    return UiTheme(
+        name=name,
+        category=category,
+        is_light=is_light,
+        bg=bg,
+        sidebar=surface,
+        card=surface,
+        input_bg=input_bg,
+        border=border,
+        text=text,
+        muted=muted,
+        accent=primary,
+        secondary=secondary,
+        accent_hover=accent_hover,
+        accent_fg=accent_fg,
+        accent_soft_bg=accent_soft_bg,
+        danger_bg=danger_bg,
+        danger_fg=danger_fg,
+    )
+
+
+_THEME_LIST: tuple[UiTheme, ...] = (
+    # Oscuros (20)
+    _make("Carbón Neón", "Oscuros", "#121212", "#1E1E1E", "#EAEAEA", "#00E5FF", "#FF4081"),
+    _make("Medianoche", "Oscuros", "#0B1020", "#151C32", "#E1E7F5", "#6C8CFF", "#B48CFF"),
+    _make("Bosque Nocturno", "Oscuros", "#0F1A14", "#18271E", "#DCE8DF", "#5FD38D", "#D9B86C"),
+    _make("Obsidiana", "Oscuros", "#0D0D0F", "#19191D", "#F2F2F2", "#8B5CF6", "#22D3EE"),
+    _make("Brasa", "Oscuros", "#1A1110", "#271A18", "#F1E3DD", "#FF6B35", "#FFC15E"),
+    _make("Abismo", "Oscuros", "#06141B", "#0E232E", "#D5ECF2", "#1FB6C9", "#7EE8B5"),
+    _make("Vino Tinto", "Oscuros", "#1B0E14", "#2A1620", "#F3E1E8", "#E0527A", "#F2A65A"),
+    _make("Synthwave", "Oscuros", "#1A1033", "#261847", "#F4E9FF", "#FF2E97", "#2DE2E6"),
+    _make("Grafito", "Oscuros", "#1C1F24", "#272B32", "#D7DAE0", "#61AFEF", "#98C379"),
+    _make("Café Espresso", "Oscuros", "#17120F", "#231C17", "#EBDFD3", "#C8905A", "#8FB996"),
+    _make("Aurora", "Oscuros", "#0C1418", "#152228", "#E0F2EF", "#4FFFB0", "#9D7BFF"),
+    _make("Terminal", "Oscuros", "#050805", "#0E150E", "#C8F7C5", "#39FF14", "#A3E635"),
+    _make("Nebulosa", "Oscuros", "#130F26", "#1F1A3A", "#E8E4FA", "#A78BFA", "#F472B6"),
+    _make("Acero Azul", "Oscuros", "#10171F", "#1A2430", "#D6E0EA", "#4C9BE8", "#94B4D1"),
+    _make("Oro Negro", "Oscuros", "#0E0E0C", "#1A1915", "#EFEAD8", "#D4AF37", "#B8975A"),
+    _make("Cereza Eléctrica", "Oscuros", "#140A0C", "#211114", "#FAE8EA", "#FF3B5C", "#FF8FA3"),
+    _make("Musgo", "Oscuros", "#171A12", "#22261A", "#E3E6D3", "#A3B65C", "#D9925B"),
+    _make("Tinta China", "Oscuros", "#111118", "#1C1C27", "#DCDCE5", "#E85D4A", "#7A9CC6"),
+    _make("Glaciar Nocturno", "Oscuros", "#161C26", "#212A37", "#E5EDF5", "#88C9E8", "#A8D8C8"),
+    _make("Ultravioleta", "Oscuros", "#0F0720", "#1B0F35", "#EDE5FF", "#9B30FF", "#00F5D4"),
+    # Claros (5)
+    _make("Nieve", "Claros", "#FFFFFF", "#F4F6F8", "#1A1D21", "#2563EB", "#7C3AED"),
+    _make("Papel", "Claros", "#FCFAF5", "#F2EEE4", "#2B2A27", "#B45309", "#0F766E"),
+    _make("Menta Fresca", "Claros", "#F7FDFB", "#E8F7F1", "#10261F", "#059669", "#0284C7"),
+    _make("Cítrico", "Claros", "#FFFDF5", "#FFF4D1", "#27200D", "#EA580C", "#CA8A04"),
+    _make("Cielo Abierto", "Claros", "#F8FBFF", "#EAF2FD", "#0F1E33", "#0369A1", "#DB2777"),
+    # Pastel suave (10)
+    _make("Lavanda", "Pastel suave", "#EEEAF6", "#E3DDF0", "#3B3552", "#8E7CC3", "#C38EB4"),
+    _make("Durazno", "Pastel suave", "#F8EAE1", "#F1DCCF", "#4A362E", "#D98E73", "#C9A66B"),
+    _make("Salvia", "Pastel suave", "#E8EEE6", "#DAE4D7", "#2F3D32", "#7A9E7E", "#B5A27A"),
+    _make("Algodón de Azúcar", "Pastel suave", "#F6E8EF", "#EFD9E5", "#46303D", "#CF7FA5", "#7FA9CF"),
+    _make("Brisa", "Pastel suave", "#E5EFF4", "#D5E5ED", "#2B3C47", "#6A9FB8", "#8FBFAE"),
+    _make("Vainilla", "Pastel suave", "#F5F0DF", "#ECE4CB", "#423C28", "#BFA14A", "#9AAE7A"),
+    _make("Pistache", "Pastel suave", "#EBF1DD", "#DFE8CA", "#353D25", "#8FAA55", "#D4927A"),
+    _make("Coral Suave", "Pastel suave", "#F7E6E3", "#F0D5D1", "#4A2F2D", "#D9746C", "#6FA8A0"),
+    _make("Lila Niebla", "Pastel suave", "#ECE8EE", "#E0DAE4", "#3A3540", "#9A82A8", "#7F93B5"),
+    _make("Arena Rosada", "Pastel suave", "#F1E7E2", "#E7D9D2", "#43352F", "#B98478", "#8C9A86"),
+)
+
+UI_THEMES: dict[str, UiTheme] = {t.name: t for t in _THEME_LIST}
+DEFAULT_PC_THEME = "Nebulosa"
 
 
 def get_ui_theme(name: str) -> UiTheme:
-    return UI_THEMES.get(name, UI_THEMES["Midnight Purple"])
+    return UI_THEMES.get(name, UI_THEMES[DEFAULT_PC_THEME])
 
 
 def build_studio_stylesheet(theme: UiTheme) -> str:
@@ -181,7 +208,7 @@ QPushButton#NavBtn {{
     font-weight: 600;
 }}
 QPushButton#NavBtn:hover {{
-    background-color: {theme.card};
+    background-color: {theme.input_bg};
     color: {theme.text};
 }}
 QPushButton#NavBtn:checked {{
@@ -284,11 +311,11 @@ QListWidget::item {{
     border-radius: 10px;
 }}
 QListWidget::item:hover {{
-    background-color: {theme.card};
+    background-color: {theme.accent_soft_bg};
 }}
 QTableWidget {{
     background-color: {theme.sidebar};
-    alternate-background-color: {theme.card};
+    alternate-background-color: {theme.input_bg};
     border: 1px solid {theme.border};
     border-radius: 16px;
     gridline-color: transparent;
@@ -305,7 +332,7 @@ QHeaderView::section {{
     font-weight: 700;
 }}
 QProgressBar {{
-    background-color: {theme.card};
+    background-color: {theme.input_bg};
     border: none;
     border-radius: 3px;
     max-height: 5px;

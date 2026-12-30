@@ -1048,7 +1048,7 @@ class ControlPanel(QWidget):
         self._theme_combo = QComboBox()
         for tname in UI_THEMES:
             self._theme_combo.addItem(f"🎨 {tname}", tname)
-        saved_theme = str(model.settings.get("uiTheme", "Midnight Purple"))
+        saved_theme = str(model.settings.get("uiTheme", "Nebulosa"))
         t_idx = self._theme_combo.findData(saved_theme)
         if t_idx >= 0:
             self._theme_combo.setCurrentIndex(t_idx)
@@ -1290,7 +1290,7 @@ class ControlPanel(QWidget):
             self.lyrics_window.toggle_fullscreen()
 
     def _on_ui_theme_changed(self) -> None:
-        tname = str(self._theme_combo.currentData() or "Midnight Purple")
+        tname = str(self._theme_combo.currentData() or "Nebulosa")
         self.model.settings.set("uiTheme", tname)
         from .ui_themes import build_shell_stylesheet, get_ui_theme
 
