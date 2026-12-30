@@ -70,17 +70,12 @@ public final class AppUpdater {
     }
 
     public String getUpdateSource() {
-        return prefs.getString("update_source", DEFAULT_UPDATE_SOURCE).trim();
+        return DEFAULT_UPDATE_SOURCE;
     }
 
     public void setUpdateSource(String source) {
-        String clean = normalizeSource(source);
-        prefs.edit().putString("update_source", clean).commit();
-        if (!clean.isEmpty()) {
-            scheduleBackgroundChecks(context);
-        } else {
-            cancelBackgroundChecks(context);
-        }
+        // Repo is preconfigured automatically (AlejandroG-code/ode-playlists).
+        scheduleBackgroundChecks(context);
     }
 
     public static String normalizeSource(String raw) {

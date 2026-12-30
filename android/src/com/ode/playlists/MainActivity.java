@@ -17,10 +17,8 @@ import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
 import android.provider.Settings;
-import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
-import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -47,6 +45,7 @@ import java.util.Collections;
 import java.util.HashSet;
 import java.util.LinkedHashSet;
 import java.util.List;
+import java.util.Locale;
 import java.util.Set;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
@@ -54,18 +53,36 @@ import java.util.concurrent.Executors;
 public final class MainActivity extends Activity {
     private static final int REQ_NOTIF_PERM = 5001;
 
-    private static final int TAB_DISCOVER = 0;
+    private static final int TAB_CREATE = 0;
     private static final int TAB_COMBINE = 1;
-    private static final int TAB_PASTE = 2;
-    private static final int TAB_MYLIST = 3;
-    private static final int TAB_LIBRARY = 4;
+    private static final int TAB_MYLIST = 2;
+    private static final int TAB_LIBRARY = 3;
+    private static final int TAB_SETTINGS = 4;
 
-    private static final String[] TAB_PILL_TITLES = {
-        "DESCUBRIR",
-        "COMBINAR",
-        "PEGAR LISTA",
-        "MI LISTA",
-        "BIBLIOTECA"
+    private static final String[] HEADER_TITLES = {
+        "Crear",
+        "Combinar",
+        "Mi Lista",
+        "Biblioteca",
+        "Ajustes"
+    };
+
+    private static final String[] HEADER_SUBS = {
+        "Toca una vibra o artista y crea tu playlist",
+        "Elige tus playlists para juntarlas sin repetidas",
+        "Tu lista lista para guardar en Spotify",
+        "Tus estadísticas, playlists y buscador",
+        "Tema, cuenta, filtros y actualizaciones"
+    };
+
+    // Visual mood presets (zero typing needed!)
+    private static final String[][] MOODS = {
+        {"🌙", "CHILL", "late night chill indie"},
+        {"⚡", "ENERGÍA", "energetic workout hip hop"},
+        {"🎧", "ENFOQUE", "lo-fi study focus ambient"},
+        {"💔", "NOSTALGIA", "sad indie acoustic"},
+        {"🎉", "FIESTA", "party pop reggaeton dance"},
+        {"🎲", "SORPRÉNDEME", "__RANDOM__"}
     };
 
     private SpotifyApi api;
@@ -74,7 +91,7 @@ public final class MainActivity extends Activity {
     private UiThemes.Theme theme;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
 
-    // Persistent / session state
+    // App state
     private List<Models.Playlist> playlists = new ArrayList<>();
     private final Set<String> excludedPlaylistIds = new HashSet<>();
     private final Set<String> dismissedIds = new HashSet<>();
@@ -86,18 +103,18 @@ public final class MainActivity extends Activity {
     private AppUpdater.ReleaseInfo availableUpdate = null;
     private boolean pendingInstallAfterPermission = false;
     private boolean busy = false;
-    private int currentTab = TAB_DISCOVER;
-    private int discoverCount = 30;
-    private String lastSeedText = "";
-    private String lastPasteText = "";
-    private String lastExportName = "";
-    private String lastMyListSub = "Genera, combina, pega o envía canciones desde Biblioteca.";
+    private int currentTab = TAB_CREATE;
+
+    // Create (Discover) simple tap state
+    private final Set<Integer> selectedMoodIndices = new LinkedHashSet<>();
+    private final Set<String> selectedArtistSeeds = new LinkedHashSet<>();
+    private String createMode = "normal"; // normal | deep | radar
+    private int createCount = 30;
+    private String extraSeedText = "";
 
     // Combine state
     private final Set<String> selectedCombineIds = new LinkedHashSet<>();
     private String combineOp = "union";
-    private String combineSearchFilter = "";
-    private int combineMaxCount = 100;
     private boolean combineShuffle = false;
     private boolean combineInterleave = true;
 
@@ -105,79 +122,85 @@ public final class MainActivity extends Activity {
     private String exportMode = "create";
     private String targetPlaylistId = "";
     private String targetPlaylistName = "";
+    private String lastExportName = "";
+    private String lastMyListSub = "Crea o combina canciones y aparecerán aquí.";
 
-    // Top bar & chrome views
-    private LinearLayout topContainer;
-    private LinearLayout bottomDock;
-    private Button avatarBtn;
-    private Button centerPillBtn;
-    private Button menuBtn;
-    private TextView statusLabel;
+    // Header & chrome views
+    private LinearLayout headerBanner;
+    private TextView headerTitle;
+    private TextView headerSub;
+    private Button headerActionBtn;
     private ProgressBar progressBar;
     private LinearLayout updateBanner;
     private TextView updateBannerText;
     private LinearLayout errorBanner;
     private TextView errorText;
+    private LinearLayout bottomDock;
     private final View[] pages = new View[5];
     private final LinearLayout[] dockTiles = new LinearLayout[5];
     private final TextView[] dockIcons = new TextView[5];
     private final TextView[] dockLabels = new TextView[5];
 
-    // Page 0: Discover (Bento Grid + Segmented Summary Bars)
-    private EditText seedInput;
-    private TextView tileCountTitle;
-    private TextView tileFiltersSub;
-    private LinearLayout tileGenerate;
-    private LinearLayout tileDeepCuts;
-    private LinearLayout tileRadar;
-    private LinearLayout tileRandom;
-    private TextView barPlsVal;
-    private TextView barTracksVal;
-    private TextView barArtistsVal;
-    private TextView barFiltersVal;
+    // Page 0: Create
+    private final LinearLayout[] moodCards = new LinearLayout[MOODS.length];
+    private LinearLayout artistAvatarsRow;
+    private EditText extraSeedInput;
+    private Button modeNormalBtn;
+    private Button modeDeepBtn;
+    private Button modeRadarBtn;
+    private final Button[] countBtns = new Button[4];
+    private final int[] countVals = {15, 30, 50, 100};
+    private Button createCtaBtn;
 
     // Page 1: Combine
-    private EditText combineSearchInput;
-    private ListView combineListView;
-    private CombineAdapter combineAdapter;
     private Button opUnionBtn;
     private Button opInterBtn;
     private Button opDiffBtn;
-    private EditText combineMaxInput;
-    private CheckBox combineShuffleChk;
-    private CheckBox combineInterleaveChk;
-    private Button combineGoBtn;
+    private ListView combineListView;
+    private TextView combineEmptyView;
+    private CombineAdapter combineAdapter;
+    private Button combineShuffleBtn;
+    private Button combineInterleaveBtn;
+    private Button combineCtaBtn;
 
-    // Page 2: Paste
-    private EditText pasteEditor;
-    private Button resolveBtn;
-
-    // Page 3: My List
-    private TextView myListTitle;
+    // Page 2: My List
     private TextView myListSub;
     private ListView myListView;
     private TextView myListEmptyView;
     private TrackListAdapter myListAdapter;
-    private Button modeCreateBtn;
-    private Button modeAppendBtn;
-    private Button modeSyncBtn;
+    private Button saveModeNewBtn;
+    private Button saveModeAppendBtn;
+    private Button saveModeSyncBtn;
     private EditText exportNameInput;
     private Button targetPlBtn;
     private CheckBox dryRunChk;
-    private Button exportBtn;
+    private Button exportCtaBtn;
 
-    // Page 4: Library
-    private TextView ringPlsNum;
-    private TextView ringTracksNum;
-    private TextView ringArtistsNum;
+    // Page 3: Library + Real Stats Bar Chart
+    private TextView statPlsNum;
+    private TextView statTracksNum;
+    private TextView statArtistsNum;
+    private PlaylistBarChartView barChartView;
     private EditText queryInput;
-    private Button chipArtist;
+    private Button libChipTopArtist;
     private TextView summaryLabel;
     private Button sendToMyListBtn;
     private Button copyBtn;
     private ListView libraryList;
     private TextView libraryEmptyView;
     private LibraryAdapter libraryAdapter;
+
+    // Page 4: Settings (Image 1 Settings Screen!)
+    private TextView settingsAvatar;
+    private TextView settingsUserName;
+    private TextView settingsUserSub;
+    private TextView settingsThemeVal;
+    private TextView settingsSyncVal;
+    private TextView settingsExplicitVal;
+    private TextView settingsExcludedVal;
+    private TextView settingsBlacklistVal;
+    private TextView settingsUpdateBadge;
+    private TextView settingsAccountVal;
 
     @Override
     protected void onCreate(Bundle savedInstanceState) {
@@ -190,6 +213,9 @@ public final class MainActivity extends Activity {
         blacklist = new PlaylistEngine.BlacklistStore(this);
         playlists = api.loadCache();
 
+        // Pre-select Chill mood if nothing selected so user sees how selection works immediately
+        if (selectedMoodIndices.isEmpty()) selectedMoodIndices.add(0);
+
         buildUi();
         refreshAllState();
 
@@ -198,14 +224,14 @@ public final class MainActivity extends Activity {
         } else {
             updateLibraryEmptyState();
         }
-        selectTab(TAB_DISCOVER);
+        selectTab(TAB_CREATE);
         handleIntent(getIntent());
 
-        if (!updater.getUpdateSource().isEmpty()) {
-            AppUpdater.scheduleBackgroundChecks(this);
-            if (updater.shouldAutoCheckOnLaunch()) {
-                checkUpdatesAsync(true);
-            }
+        // Automatic zero-config OTA updates
+        AppUpdater.scheduleBackgroundChecks(this);
+        requestNotificationPermissionIfNeeded();
+        if (updater.shouldAutoCheckOnLaunch()) {
+            checkUpdatesAsync(true);
         }
     }
 
@@ -245,9 +271,27 @@ public final class MainActivity extends Activity {
         handleAuthIntent(intent);
     }
 
+    private int headerBgColor() {
+        // Light themes (like Minimal Light) get the iconic bold solid header from Image 1!
+        return theme.isLight ? theme.accent : theme.sidebar;
+    }
+
+    private int headerFgColor() {
+        return theme.isLight ? theme.accentFg : theme.text;
+    }
+
+    private boolean isColorLight(int color) {
+        double lum = (0.299 * Color.red(color) + 0.587 * Color.green(color) + 0.114 * Color.blue(color)) / 255.0;
+        return lum > 0.6;
+    }
+
     private void configureSystemBars() {
-        getWindow().setStatusBarColor(theme.bg);
+        int topBg = headerBgColor();
+        getWindow().setStatusBarColor(topBg);
         getWindow().setNavigationBarColor(theme.sidebar);
+        boolean lightStatus = isColorLight(topBg);
+        boolean lightNav = isColorLight(theme.sidebar);
+
         if (Build.VERSION.SDK_INT >= 30) {
             getWindow().setDecorFitsSystemWindows(false);
             View decor = getWindow().getDecorView();
@@ -255,14 +299,16 @@ public final class MainActivity extends Activity {
                 if (isFinishing() || isDestroyed()) return;
                 WindowInsetsController ctrl = decor.getWindowInsetsController();
                 if (ctrl != null) {
-                    int lightFlags = WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
-                        | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS;
-                    ctrl.setSystemBarsAppearance(theme.isLight ? lightFlags : 0, lightFlags);
+                    int st = lightStatus ? WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS : 0;
+                    int nv = lightNav ? WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS : 0;
+                    ctrl.setSystemBarsAppearance(st | nv,
+                        WindowInsetsController.APPEARANCE_LIGHT_STATUS_BARS
+                            | WindowInsetsController.APPEARANCE_LIGHT_NAVIGATION_BARS);
                 }
             });
         } else {
             @SuppressWarnings("deprecation")
-            int flags = theme.isLight ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0;
+            int flags = lightStatus ? View.SYSTEM_UI_FLAG_LIGHT_STATUS_BAR : 0;
             getWindow().getDecorView().setSystemUiVisibility(flags);
         }
     }
@@ -274,32 +320,23 @@ public final class MainActivity extends Activity {
     }
 
     private void applyThemeLive(UiThemes.Theme next) {
-        // Save current text inputs before rebuilding views
-        if (seedInput != null) lastSeedText = seedInput.getText().toString();
-        if (pasteEditor != null) lastPasteText = pasteEditor.getText().toString();
+        if (extraSeedInput != null) extraSeedText = extraSeedInput.getText().toString();
         if (exportNameInput != null) lastExportName = exportNameInput.getText().toString();
-        if (combineMaxInput != null) combineMaxCount = readTargetCount(combineMaxInput, combineMaxCount);
-        if (combineShuffleChk != null) combineShuffle = combineShuffleChk.isChecked();
-        if (combineInterleaveChk != null) combineInterleave = combineInterleaveChk.isChecked();
 
         UiThemes.save(this, next.name);
         this.theme = next;
         configureSystemBars();
         buildUi();
         refreshAllState();
-        if (lastLibraryResult != null) {
-            applyLibraryResult(lastLibraryResult);
-        } else if (!playlists.isEmpty()) {
-            showPlaylistsOverview();
-        } else {
-            updateLibraryEmptyState();
-        }
+        if (lastLibraryResult != null) applyLibraryResult(lastLibraryResult);
+        else if (!playlists.isEmpty()) showPlaylistsOverview();
+        else updateLibraryEmptyState();
         updateBannerState();
         selectTab(currentTab);
         toast("Tema: " + next.name);
     }
 
-    // ── OAuth Callback Handling ──────────────────────────────────────────────
+    // ── OAuth Callback ───────────────────────────────────────────────────────
 
     private void handleAuthIntent(Intent intent) {
         if (intent == null) return;
@@ -317,7 +354,7 @@ public final class MainActivity extends Activity {
         }
         String code = data.getQueryParameter("code");
         if (code == null || code.trim().isEmpty()) {
-            showError("El enlace de retorno no contiene un código de autorización válido.");
+            showError("El enlace de retorno no contiene un código válido.");
             return;
         }
         completeAuthExchange(code.trim(), data.getQueryParameter("state"));
@@ -342,103 +379,90 @@ public final class MainActivity extends Activity {
                     if (isFinishing() || isDestroyed()) return;
                     setBusy(false, null);
                     refreshAllState();
-                    showError("Error al conectar con Spotify: " + safeMsg(e));
+                    showError("Error al conectar: " + safeMsg(e));
                 });
             }
         });
     }
 
-    // ── Minimal Reference-Image-1 Shell ──────────────────────────────────────
+    // ── Main UI Shell (Image 1 Rounded-Bottom Header + Clean Bottom Dock) ────
 
     private void buildUi() {
         LinearLayout root = new LinearLayout(this);
         root.setOrientation(LinearLayout.VERTICAL);
         root.setBackgroundColor(theme.bg);
 
-        topContainer = new LinearLayout(this);
-        topContainer.setOrientation(LinearLayout.VERTICAL);
-        topContainer.setPadding(dp(16), dp(10), dp(16), dp(6));
+        // Rounded-Bottom Top Header Banner (EXACT Image 1 Signature!)
+        headerBanner = new LinearLayout(this);
+        headerBanner.setOrientation(LinearLayout.VERTICAL);
+        headerBanner.setBackground(roundedBottom(headerBgColor(), 24));
+        headerBanner.setPadding(dp(20), dp(14), dp(16), dp(16));
 
-        // Top Minimal Navigation Row: [Circular Avatar]  [SOLID CENTER PILL]  [☰ Menu]
-        LinearLayout topRow = new LinearLayout(this);
-        topRow.setOrientation(LinearLayout.HORIZONTAL);
-        topRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout headerRow = new LinearLayout(this);
+        headerRow.setOrientation(LinearLayout.HORIZONTAL);
+        headerRow.setGravity(Gravity.CENTER_VERTICAL);
 
-        avatarBtn = new Button(this);
-        avatarBtn.setAllCaps(true);
-        avatarBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        avatarBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        avatarBtn.setTextColor(theme.text);
-        avatarBtn.setBackground(circleOutlined(theme.card, theme.text, 1.5f));
-        avatarBtn.setPadding(0, 0, 0, 0);
-        avatarBtn.setMinWidth(0);
-        avatarBtn.setMinHeight(0);
-        avatarBtn.setOnClickListener(v -> showConnectDialog());
-        topRow.addView(avatarBtn, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        LinearLayout titleCol = new LinearLayout(this);
+        titleCol.setOrientation(LinearLayout.VERTICAL);
 
-        FrameLayout centerWrap = new FrameLayout(this);
-        centerPillBtn = new Button(this);
-        centerPillBtn.setText(TAB_PILL_TITLES[currentTab]);
-        centerPillBtn.setAllCaps(true);
-        centerPillBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        centerPillBtn.setTypeface(Typeface.DEFAULT_BOLD);
-        centerPillBtn.setLetterSpacing(0.10f);
-        centerPillBtn.setTextColor(theme.accentFg);
-        centerPillBtn.setBackground(pillSolid(theme.accent, 20));
-        centerPillBtn.setPadding(dp(22), dp(6), dp(22), dp(6));
-        centerPillBtn.setMinHeight(0);
-        centerPillBtn.setMinimumHeight(dp(34));
-        centerPillBtn.setOnClickListener(v -> showThemePickerDialog());
-        centerWrap.addView(centerPillBtn, new FrameLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
-        topRow.addView(centerWrap, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        headerTitle = new TextView(this);
+        headerTitle.setText(HEADER_TITLES[currentTab]);
+        headerTitle.setTextColor(headerFgColor());
+        headerTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 22);
+        headerTitle.setTypeface(Typeface.DEFAULT_BOLD);
+        titleCol.addView(headerTitle);
 
-        menuBtn = new Button(this);
-        menuBtn.setText("☰");
-        menuBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 20);
-        menuBtn.setTextColor(theme.text);
-        menuBtn.setBackgroundColor(Color.TRANSPARENT);
-        menuBtn.setPadding(0, 0, 0, 0);
-        menuBtn.setMinWidth(0);
-        menuBtn.setMinHeight(0);
-        menuBtn.setOnClickListener(v -> showMainMenuDialog());
-        topRow.addView(menuBtn, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        headerSub = new TextView(this);
+        headerSub.setText(HEADER_SUBS[currentTab]);
+        headerSub.setTextColor(withAlpha(headerFgColor(), 190));
+        headerSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        headerSub.setPadding(0, dp(2), 0, 0);
+        titleCol.addView(headerSub);
 
-        topContainer.addView(topRow, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        headerActionBtn = new Button(this);
+        headerActionBtn.setText("🎨");
+        headerActionBtn.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        headerActionBtn.setTextColor(headerFgColor());
+        headerActionBtn.setBackground(circleOutlined(Color.TRANSPARENT, withAlpha(headerFgColor(), 80), 1.2f));
+        headerActionBtn.setPadding(0, 0, 0, 0);
+        headerActionBtn.setMinWidth(0);
+        headerActionBtn.setMinHeight(0);
+        headerActionBtn.setOnClickListener(v -> showThemePickerDialog());
 
-        // Subtle centered date/status caption (like "Monday, 21 September" in Reference Image 1)
-        statusLabel = new TextView(this);
-        statusLabel.setGravity(Gravity.CENTER);
-        statusLabel.setTextColor(theme.muted);
-        statusLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        statusLabel.setPadding(0, dp(6), 0, dp(2));
-        topContainer.addView(statusLabel, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        headerRow.addView(titleCol, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        headerRow.addView(headerActionBtn, new LinearLayout.LayoutParams(dp(38), dp(38)));
+        headerBanner.addView(headerRow);
 
         progressBar = new ProgressBar(this, null, android.R.attr.progressBarStyleHorizontal);
         progressBar.setIndeterminate(true);
         progressBar.setVisibility(View.GONE);
         LinearLayout.LayoutParams progLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, dp(4));
-        progLp.topMargin = dp(2);
-        topContainer.addView(progressBar, progLp);
+        progLp.topMargin = dp(8);
+        headerBanner.addView(progressBar, progLp);
 
-        // Update Available Banner
+        root.addView(headerBanner, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        // Update Available Banner (automatic, 1-tap update!)
         updateBanner = new LinearLayout(this);
         updateBanner.setOrientation(LinearLayout.HORIZONTAL);
         updateBanner.setGravity(Gravity.CENTER_VERTICAL);
         updateBanner.setBackground(pillOutlined(theme.accentSoftBg, theme.accent, 14, 1.2f));
-        updateBanner.setPadding(dp(12), dp(8), dp(10), dp(8));
+        updateBanner.setPadding(dp(14), dp(9), dp(10), dp(9));
         updateBanner.setVisibility(View.GONE);
 
         updateBannerText = new TextView(this);
         updateBannerText.setTextColor(theme.text);
-        updateBannerText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        updateBannerText.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         updateBannerText.setTypeface(Typeface.DEFAULT_BOLD);
 
         Button bannerInstallBtn = makePillButton("Actualizar", true);
-        bannerInstallBtn.setOnClickListener(v -> showUpdateDialog());
+        bannerInstallBtn.setOnClickListener(v -> {
+            if (availableUpdate != null && availableUpdate.updateAvailable) {
+                downloadAndInstallUpdate(availableUpdate);
+            }
+        });
 
         LinearLayout.LayoutParams ubTxtLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         ubTxtLp.setMarginEnd(dp(8));
@@ -448,8 +472,8 @@ public final class MainActivity extends Activity {
 
         LinearLayout.LayoutParams ubLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        ubLp.topMargin = dp(6);
-        topContainer.addView(updateBanner, ubLp);
+        ubLp.setMargins(dp(16), dp(10), dp(16), 0);
+        root.addView(updateBanner, ubLp);
 
         // Persistent Error Banner
         errorBanner = new LinearLayout(this);
@@ -475,19 +499,16 @@ public final class MainActivity extends Activity {
 
         LinearLayout.LayoutParams errLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        errLp.topMargin = dp(6);
-        topContainer.addView(errorBanner, errLp);
+        errLp.setMargins(dp(16), dp(8), dp(16), 0);
+        root.addView(errorBanner, errLp);
 
-        root.addView(topContainer, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        // 5-Page Content Stack
+        // 5-Page Stack
         FrameLayout stack = new FrameLayout(this);
-        pages[TAB_DISCOVER] = buildDiscoverPage();
+        pages[TAB_CREATE] = buildCreatePage();
         pages[TAB_COMBINE] = buildCombinePage();
-        pages[TAB_PASTE] = buildPastePage();
         pages[TAB_MYLIST] = buildMyListPage();
         pages[TAB_LIBRARY] = buildLibraryPage();
+        pages[TAB_SETTINGS] = buildSettingsPage();
 
         for (View p : pages) {
             p.setVisibility(View.GONE);
@@ -497,7 +518,7 @@ public final class MainActivity extends Activity {
         root.addView(stack, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
-        // Floating Rounded-Square Bottom Dock (EXACT Reference Image 1 Signature!)
+        // Clean Floating Rounded-Square Bottom Dock
         View dockDivider = new View(this);
         dockDivider.setBackgroundColor(theme.border);
         root.addView(dockDivider, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
@@ -507,8 +528,8 @@ public final class MainActivity extends Activity {
         bottomDock.setBackgroundColor(theme.sidebar);
         bottomDock.setPadding(dp(10), dp(8), dp(10), dp(10));
 
-        String[] icons = {"✦", "⇄", "▤", "♪", "◎"};
-        String[] labels = {"DESCUBRIR", "COMBINAR", "PEGAR", "LISTA", "BIBLIO"};
+        String[] icons = {"✦", "⇄", "♪", "◎", "⚙"};
+        String[] labels = {"CREAR", "COMBINAR", "MI LISTA", "BIBLIO", "AJUSTES"};
         for (int i = 0; i < 5; i++) {
             final int idx = i;
             LinearLayout tile = new LinearLayout(this);
@@ -544,7 +565,7 @@ public final class MainActivity extends Activity {
         root.addView(bottomDock, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        // Edge-to-edge safe insets (Android 8–15)
+        // Edge-to-edge WindowInsets
         root.setOnApplyWindowInsetsListener((v, insets) -> {
             int left = 0, top = 0, right = 0, bottom = 0;
             if (Build.VERSION.SDK_INT >= 30) {
@@ -559,7 +580,7 @@ public final class MainActivity extends Activity {
                 right = insets.getSystemWindowInsetRight();
                 bottom = insets.getSystemWindowInsetBottom();
             }
-            topContainer.setPadding(dp(16) + left, dp(10) + top, dp(16) + right, dp(6));
+            headerBanner.setPadding(dp(20) + left, dp(12) + top, dp(16) + right, dp(14));
             bottomDock.setPadding(dp(10) + left, dp(8), dp(10) + right, dp(10) + bottom);
             return insets;
         });
@@ -571,7 +592,8 @@ public final class MainActivity extends Activity {
     private void selectTab(int idx) {
         currentTab = idx;
         hideKeyboard();
-        centerPillBtn.setText(TAB_PILL_TITLES[idx]);
+        headerTitle.setText(HEADER_TITLES[idx]);
+        if (!busy) headerSub.setText(HEADER_SUBS[idx]);
         for (int i = 0; i < 5; i++) {
             pages[i].setVisibility(i == idx ? View.VISIBLE : View.GONE);
             boolean active = (i == idx);
@@ -587,232 +609,267 @@ public final class MainActivity extends Activity {
         }
     }
 
-    // ── Page 0: DESCUBRIR (Reference Image 1 Bento 3x2 + Segmented Bars) ─────
+    // ── Page 0: ✦ CREAR (Visual Mood Cards + Circular Artist Avatars!) ───────
 
-    private View buildDiscoverPage() {
+    private View buildCreatePage() {
         ScrollView scroll = new ScrollView(this);
         scroll.setFillViewport(true);
 
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(16), dp(6), dp(16), dp(16));
+        page.setPadding(dp(18), dp(14), dp(18), dp(20));
 
-        seedInput = makePillInput("Artista, canción o vibra (vacío = Random)…");
-        seedInput.setText(lastSeedText);
-        seedInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
-        seedInput.setOnEditorActionListener((v, actionId, event) -> {
-            hideKeyboard();
-            onDiscoverGenerate(false);
-            return true;
-        });
-        page.addView(seedInput, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        // Step 1: 2-Column Visual Mood Category Grid (EXACT Image 2 "Categories"!)
+        page.addView(makeStepLabel("1. ELIGE TU VIBRA"));
 
-        // 3x2 Bento Rounded-Square Grid (exact Reference Image 1 Screen 2!)
-        LinearLayout row1 = new LinearLayout(this);
-        row1.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams r1Lp = new LinearLayout.LayoutParams(
+        for (int r = 0; r < MOODS.length; r += 2) {
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            rLp.topMargin = dp(8);
+
+            for (int c = 0; c < 2 && (r + c) < MOODS.length; c++) {
+                final int idx = r + c;
+                LinearLayout card = new LinearLayout(this);
+                card.setOrientation(LinearLayout.HORIZONTAL);
+                card.setGravity(Gravity.CENTER);
+                card.setPadding(dp(10), dp(18), dp(10), dp(18));
+
+                TextView tv = new TextView(this);
+                tv.setText(MOODS[idx][0] + "  " + MOODS[idx][1]);
+                tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
+                tv.setTypeface(Typeface.DEFAULT_BOLD);
+                tv.setLetterSpacing(0.06f);
+                tv.setGravity(Gravity.CENTER);
+                card.addView(tv);
+
+                card.setOnClickListener(v -> {
+                    if (idx == MOODS.length - 1) {
+                        // "Sorpréndeme" toggles exclusively
+                        selectedMoodIndices.clear();
+                        selectedArtistSeeds.clear();
+                        selectedMoodIndices.add(idx);
+                    } else {
+                        selectedMoodIndices.remove(MOODS.length - 1);
+                        if (selectedMoodIndices.contains(idx)) selectedMoodIndices.remove(idx);
+                        else selectedMoodIndices.add(idx);
+                    }
+                    refreshMoodCardsUi();
+                    refreshArtistAvatarsUi();
+                });
+
+                moodCards[idx] = card;
+                LinearLayout.LayoutParams cLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+                if (c == 0) cLp.setMarginEnd(dp(10));
+                row.addView(card, cLp);
+            }
+            page.addView(row, rLp);
+        }
+
+        // Step 2: Circular Avatar Row of YOUR Top Artists (EXACT Image 4 "Online Therapy"!)
+        TextView artStep = makeStepLabel("2. O TOCA TUS ARTISTAS");
+        LinearLayout.LayoutParams asLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        r1Lp.topMargin = dp(14);
+        asLp.topMargin = dp(18);
+        page.addView(artStep, asLp);
 
-        tileDeepCuts = makeBentoTile("Deep Cuts", "Discografía", false);
-        tileDeepCuts.setOnClickListener(v -> onDeepCutsClicked());
-
-        tileRadar = makeBentoTile("Estrenos", "Últimos 90d", false);
-        tileRadar.setOnClickListener(v -> onRadarClicked());
-
-        tileRandom = makeBentoTile("Random", "Al azar", false);
-        tileRandom.setOnClickListener(v -> onDiscoverGenerate(true));
-
-        addBentoToRow(row1, tileDeepCuts, true);
-        addBentoToRow(row1, tileRadar, true);
-        addBentoToRow(row1, tileRandom, false);
-        page.addView(row1, r1Lp);
-
-        LinearLayout row2 = new LinearLayout(this);
-        row2.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams r2Lp = new LinearLayout.LayoutParams(
+        HorizontalScrollView artScroll = new HorizontalScrollView(this);
+        artScroll.setHorizontalScrollBarEnabled(false);
+        artistAvatarsRow = new LinearLayout(this);
+        artistAvatarsRow.setOrientation(LinearLayout.HORIZONTAL);
+        artScroll.addView(artistAvatarsRow);
+        LinearLayout.LayoutParams aScrLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        r2Lp.topMargin = dp(10);
+        aScrLp.topMargin = dp(10);
+        page.addView(artScroll, aScrLp);
 
-        LinearLayout tileCount = makeBentoTile(discoverCount + "", "Canciones", false);
-        tileCountTitle = (TextView) tileCount.getChildAt(0);
-        tileCount.setOnClickListener(v -> showCountPickerDialog());
-
-        LinearLayout tileFilters = makeBentoTile("Filtros", "0 activos", false);
-        tileFiltersSub = (TextView) tileFilters.getChildAt(1);
-        tileFilters.setOnClickListener(v -> showFiltersDialog());
-
-        // Iconic solid accent "+" square tile from Reference Image 1!
-        tileGenerate = makeBentoTile("+", "Generar", true);
-        ((TextView) tileGenerate.getChildAt(0)).setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
-        tileGenerate.setOnClickListener(v -> onDiscoverGenerate(false));
-
-        addBentoToRow(row2, tileCount, true);
-        addBentoToRow(row2, tileFilters, true);
-        addBentoToRow(row2, tileGenerate, false);
-        page.addView(row2, r2Lp);
-
-        // "Resumen" segmented horizontal bar section (like "This week" in Reference Image 1!)
-        TextView secHdr = new TextView(this);
-        secHdr.setText("Tu biblioteca");
-        secHdr.setTextColor(theme.text);
-        secHdr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 15);
-        secHdr.setTypeface(Typeface.DEFAULT_BOLD);
-        LinearLayout.LayoutParams secLp = new LinearLayout.LayoutParams(
+        // Optional search bar (subtle, zero pressure!)
+        extraSeedInput = makePillInput("¿Otro artista en específico? (opcional)");
+        extraSeedInput.setText(extraSeedText);
+        extraSeedInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        LinearLayout.LayoutParams exLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        secLp.topMargin = dp(20);
-        secLp.bottomMargin = dp(8);
-        page.addView(secHdr, secLp);
+        exLp.topMargin = dp(12);
+        page.addView(extraSeedInput, exLp);
 
-        View sep = new View(this);
-        sep.setBackgroundColor(theme.border);
-        page.addView(sep, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
-
-        barPlsVal = addSegmentedMetricRow(page, "Playlists", 4, 6);
-        barTracksVal = addSegmentedMetricRow(page, "Canciones", 5, 6);
-        barArtistsVal = addSegmentedMetricRow(page, "Artistas", 3, 6);
-        barFiltersVal = addSegmentedMetricRow(page, "Tema activo", 6, 6);
-
-        // Quick action pill to sync or switch theme
-        LinearLayout footRow = new LinearLayout(this);
-        footRow.setOrientation(LinearLayout.HORIZONTAL);
-        footRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(
+        // Step 3: Clean Mode + Track Count Pills
+        TextView optStep = makeStepLabel("3. ESTILO Y CANTIDAD");
+        LinearLayout.LayoutParams osLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        fLp.topMargin = dp(16);
+        osLp.topMargin = dp(16);
+        page.addView(optStep, osLp);
 
-        Button syncPill = makePillButton("🔄 Leer playlists", false);
-        syncPill.setOnClickListener(v -> syncPlaylists());
-        Button themePill = makePillButton("🎨 Cambiar tema", false);
-        themePill.setOnClickListener(v -> showThemePickerDialog());
+        LinearLayout modeRow = new LinearLayout(this);
+        modeRow.setOrientation(LinearLayout.HORIZONTAL);
+        modeNormalBtn = makePillButton("Mix", "normal".equals(createMode));
+        modeNormalBtn.setOnClickListener(v -> setCreateMode("normal"));
+        modeDeepBtn = makePillButton("Deep Cuts", "deep".equals(createMode));
+        modeDeepBtn.setOnClickListener(v -> setCreateMode("deep"));
+        modeRadarBtn = makePillButton("Estrenos", "radar".equals(createMode));
+        modeRadarBtn.setOnClickListener(v -> setCreateMode("radar"));
 
-        LinearLayout.LayoutParams sp1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        sp1.setMarginEnd(dp(8));
-        footRow.addView(syncPill, sp1);
-        footRow.addView(themePill, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        page.addView(footRow, fLp);
+        LinearLayout.LayoutParams mr1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        mr1.setMarginEnd(dp(6));
+        modeRow.addView(modeNormalBtn, mr1);
+        LinearLayout.LayoutParams mr2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        mr2.setMarginEnd(dp(6));
+        modeRow.addView(modeDeepBtn, mr2);
+        modeRow.addView(modeRadarBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams modeRowLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        modeRowLp.topMargin = dp(8);
+        page.addView(modeRow, modeRowLp);
+
+        LinearLayout cntRow = new LinearLayout(this);
+        cntRow.setOrientation(LinearLayout.HORIZONTAL);
+        for (int i = 0; i < countVals.length; i++) {
+            final int val = countVals[i];
+            Button cb = makePillButton(val + " canciones", createCount == val);
+            cb.setOnClickListener(v -> {
+                createCount = val;
+                refreshCountPillsUi();
+            });
+            countBtns[i] = cb;
+            LinearLayout.LayoutParams clp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+            if (i < countVals.length - 1) clp.setMarginEnd(dp(6));
+            cntRow.addView(cb, clp);
+        }
+        LinearLayout.LayoutParams cntRowLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        cntRowLp.topMargin = dp(8);
+        page.addView(cntRow, cntRowLp);
+
+        // Giant Rounded CTA Pill Button (EXACT Image 1 "START NOW"!)
+        createCtaBtn = makeGiantPillCta("CREAR PLAYLIST");
+        createCtaBtn.setOnClickListener(v -> onCreatePlaylistClicked());
+        LinearLayout.LayoutParams ctaLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        ctaLp.topMargin = dp(20);
+        page.addView(createCtaBtn, ctaLp);
+
+        // Subtle secondary text action (like "GO BACK" in Image 1)
+        TextView pasteLink = new TextView(this);
+        pasteLink.setText("¿Tienes una lista escrita? Pegar canciones aquí");
+        pasteLink.setGravity(Gravity.CENTER);
+        pasteLink.setTextColor(theme.muted);
+        pasteLink.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        pasteLink.setPadding(dp(8), dp(12), dp(8), dp(4));
+        pasteLink.setOnClickListener(v -> showPasteSetlistDialog());
+        page.addView(pasteLink);
 
         scroll.addView(page);
         return scroll;
     }
 
-    private LinearLayout makeBentoTile(String main, String sub, boolean solidAccent) {
-        LinearLayout tile = new LinearLayout(this);
-        tile.setOrientation(LinearLayout.VERTICAL);
-        tile.setGravity(Gravity.CENTER);
-        tile.setPadding(dp(8), dp(14), dp(8), dp(14));
-        tile.setMinimumHeight(dp(88));
-        tile.setBackground(solidAccent
-            ? pillSolid(theme.accent, 20)
-            : pillOutlined(theme.card, theme.border, 20, 1.2f));
-
-        TextView t1 = new TextView(this);
-        t1.setText(main);
-        t1.setGravity(Gravity.CENTER);
-        t1.setTextColor(solidAccent ? theme.accentFg : theme.text);
-        t1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        t1.setTypeface(Typeface.DEFAULT_BOLD);
-        tile.addView(t1);
-
-        TextView t2 = new TextView(this);
-        t2.setText(sub);
-        t2.setGravity(Gravity.CENTER);
-        t2.setTextColor(solidAccent ? theme.accentFg : theme.muted);
-        t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-        t2.setPadding(0, dp(3), 0, 0);
-        tile.addView(t2);
-        return tile;
+    private void setCreateMode(String mode) {
+        createMode = mode;
+        stylePillButton(modeNormalBtn, "normal".equals(mode));
+        stylePillButton(modeDeepBtn, "deep".equals(mode));
+        stylePillButton(modeRadarBtn, "radar".equals(mode));
     }
 
-    private void addBentoToRow(LinearLayout row, View tile, boolean addEndMargin) {
-        LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(0, dp(90), 1f);
-        if (addEndMargin) lp.setMarginEnd(dp(10));
-        row.addView(tile, lp);
-    }
-
-    private TextView addSegmentedMetricRow(LinearLayout parent, String label, int filledSegments, int totalSegments) {
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        row.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rLp.topMargin = dp(11);
-
-        TextView lbl = new TextView(this);
-        lbl.setText(label);
-        lbl.setTextColor(theme.text);
-        lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        row.addView(lbl, new LinearLayout.LayoutParams(dp(92), ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        // Segmented horizontal bar (exact Reference Image 1 "This week" bar motif!)
-        LinearLayout segRow = new LinearLayout(this);
-        segRow.setOrientation(LinearLayout.HORIZONTAL);
-        for (int i = 0; i < totalSegments; i++) {
-            View seg = new View(this);
-            boolean filled = i < filledSegments;
-            seg.setBackground(filled
-                ? pillSolid(theme.accent, 3)
-                : pillOutlined(Color.TRANSPARENT, theme.border, 3, 1.0f));
-            LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(0, dp(7), 1f);
-            if (i < totalSegments - 1) sLp.setMarginEnd(dp(3));
-            segRow.addView(seg, sLp);
+    private void refreshCountPillsUi() {
+        for (int i = 0; i < countVals.length; i++) {
+            if (countBtns[i] != null) stylePillButton(countBtns[i], createCount == countVals[i]);
         }
-        LinearLayout.LayoutParams segWrapLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        segWrapLp.setMarginEnd(dp(10));
-        row.addView(segRow, segWrapLp);
-
-        TextView val = new TextView(this);
-        val.setText("0");
-        val.setGravity(Gravity.END);
-        val.setTextColor(theme.muted);
-        val.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        val.setTypeface(Typeface.DEFAULT_BOLD);
-        row.addView(val, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-
-        parent.addView(row, rLp);
-        return val;
     }
 
-    private void showCountPickerDialog() {
-        String[] opts = {"15 canciones", "30 canciones", "50 canciones", "100 canciones", "Personalizado…"};
-        int[] vals = {15, 30, 50, 100};
-        new AlertDialog.Builder(this, dialogThemeId())
-            .setTitle("¿Cuántas canciones generar?")
-            .setItems(opts, (d, which) -> {
-                if (which < vals.length) {
-                    discoverCount = vals[which];
-                    tileCountTitle.setText(String.valueOf(discoverCount));
-                } else {
-                    EditText et = makePillInput("Ej: 75");
-                    et.setInputType(InputType.TYPE_CLASS_NUMBER);
-                    et.setText(String.valueOf(discoverCount));
-                    LinearLayout box = wrapDialogView(et);
-                    new AlertDialog.Builder(this, dialogThemeId())
-                        .setTitle("Cantidad personalizada (5 – 1500)")
-                        .setView(box)
-                        .setPositiveButton("Aceptar", (d2, w2) -> {
-                            discoverCount = readTargetCount(et, discoverCount);
-                            tileCountTitle.setText(String.valueOf(discoverCount));
-                        })
-                        .setNegativeButton("Cancelar", null)
-                        .show();
-                }
-            })
-            .show();
+    private void refreshMoodCardsUi() {
+        for (int i = 0; i < MOODS.length; i++) {
+            LinearLayout card = moodCards[i];
+            if (card == null) continue;
+            boolean sel = selectedMoodIndices.contains(i);
+            card.setBackground(sel
+                ? pillSolid(theme.accent, 18)
+                : pillOutlined(theme.card, theme.border, 18, 1.2f));
+            TextView tv = (TextView) card.getChildAt(0);
+            tv.setTextColor(sel ? theme.accentFg : theme.text);
+        }
     }
 
-    // ── Page 1: COMBINAR (Reference Image 1 Solid-Selected vs Outlined Pills) ─
+    private void refreshArtistAvatarsUi() {
+        if (artistAvatarsRow == null) return;
+        artistAvatarsRow.removeAllViews();
+
+        List<String> topArtists = new ArrayList<>();
+        if (!playlists.isEmpty()) {
+            Models.QueryResult ar = LibraryQA.answer("¿Qué artistas tengo?", playlists);
+            for (int i = 0; i < Math.min(10, ar.artists.size()); i++) {
+                topArtists.add(ar.artists.get(i).artist);
+            }
+        }
+        if (topArtists.isEmpty()) {
+            TextView hint = new TextView(this);
+            hint.setText("Conecta y lee tus playlists en Ajustes para ver tus artistas aquí.");
+            hint.setTextColor(theme.muted);
+            hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+            hint.setPadding(dp(4), dp(8), dp(4), dp(8));
+            artistAvatarsRow.addView(hint);
+            return;
+        }
+
+        for (final String artist : topArtists) {
+            boolean sel = selectedArtistSeeds.contains(artist);
+            LinearLayout item = new LinearLayout(this);
+            item.setOrientation(LinearLayout.VERTICAL);
+            item.setGravity(Gravity.CENTER);
+            item.setOnClickListener(v -> {
+                selectedMoodIndices.remove(MOODS.length - 1); // unselect random if picking artist
+                if (selectedArtistSeeds.contains(artist)) selectedArtistSeeds.remove(artist);
+                else selectedArtistSeeds.add(artist);
+                refreshMoodCardsUi();
+                refreshArtistAvatarsUi();
+            });
+
+            TextView circle = new TextView(this);
+            circle.setText(sel ? "✓" : initialsOf(artist));
+            circle.setGravity(Gravity.CENTER);
+            circle.setTextSize(TypedValue.COMPLEX_UNIT_SP, sel ? 18 : 14);
+            circle.setTypeface(Typeface.DEFAULT_BOLD);
+            circle.setTextColor(sel ? theme.accentFg : theme.text);
+            circle.setBackground(sel
+                ? circleOutlined(theme.accent, theme.accent, 1.5f)
+                : circleOutlined(theme.card, theme.text, 1.3f));
+            item.addView(circle, new LinearLayout.LayoutParams(dp(54), dp(54)));
+
+            TextView lbl = new TextView(this);
+            lbl.setText(artist);
+            lbl.setSingleLine(true);
+            lbl.setEllipsize(TextUtils.TruncateAt.END);
+            lbl.setGravity(Gravity.CENTER);
+            lbl.setTextColor(sel ? theme.accent : theme.text);
+            lbl.setTypeface(sel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
+            lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            lbl.setPadding(0, dp(5), 0, 0);
+            item.addView(lbl, new LinearLayout.LayoutParams(dp(66), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+            iLp.setMarginEnd(dp(10));
+            artistAvatarsRow.addView(item, iLp);
+        }
+    }
+
+    private static String initialsOf(String name) {
+        if (name == null || name.trim().isEmpty()) return "?";
+        String[] parts = name.trim().split("\\s+");
+        if (parts.length == 1) {
+            return parts[0].substring(0, Math.min(2, parts[0].length())).toUpperCase(Locale.ROOT);
+        }
+        return (parts[0].substring(0, 1) + parts[1].substring(0, 1)).toUpperCase(Locale.ROOT);
+    }
+
+    // ── Page 1: ⇄ COMBINAR ───────────────────────────────────────────────────
 
     private View buildCombinePage() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(16), dp(6), dp(16), dp(10));
+        page.setPadding(dp(18), dp(12), dp(18), dp(12));
 
-        // 3 Operation Pills
         LinearLayout opRow = new LinearLayout(this);
         opRow.setOrientation(LinearLayout.HORIZONTAL);
-        opUnionBtn = makePillButton("Unión", "union".equals(combineOp));
+        opUnionBtn = makePillButton("Juntar todas", "union".equals(combineOp));
         opUnionBtn.setOnClickListener(v -> setCombineOp("union"));
         opInterBtn = makePillButton("En común", "intersection".equals(combineOp));
         opInterBtn.setOnClickListener(v -> setCombineOp("intersection"));
@@ -828,24 +885,10 @@ public final class MainActivity extends Activity {
         opRow.addView(opDiffBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         page.addView(opRow);
 
-        combineSearchInput = makePillInput("Filtrar playlists…");
-        combineSearchInput.setText(combineSearchFilter);
-        combineSearchInput.addTextChangedListener(new TextWatcher() {
-            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                combineSearchFilter = s == null ? "" : s.toString();
-                if (combineAdapter != null) combineAdapter.refresh();
-            }
-            @Override public void afterTextChanged(Editable s) {}
-        });
-        LinearLayout.LayoutParams sLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sLp.topMargin = dp(8);
-        page.addView(combineSearchInput, sLp);
-
+        FrameLayout listBox = new FrameLayout(this);
         combineListView = new ListView(this);
         combineListView.setDivider(new ColorDrawable(Color.TRANSPARENT));
-        combineListView.setDividerHeight(dp(7));
+        combineListView.setDividerHeight(dp(8));
         combineAdapter = new CombineAdapter();
         combineListView.setAdapter(combineAdapter);
         combineListView.setOnItemClickListener((parent, view, pos, id) -> {
@@ -854,60 +897,51 @@ public final class MainActivity extends Activity {
             if (selectedCombineIds.contains(pl.id)) selectedCombineIds.remove(pl.id);
             else selectedCombineIds.add(pl.id);
             combineAdapter.notifyDataSetChanged();
-            updateCombineButtonLabel();
+            updateCombineCtaLabel();
         });
+        listBox.addView(combineListView, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
+
+        combineEmptyView = new TextView(this);
+        combineEmptyView.setText("Aún no hay playlists cargadas.\nVe a Ajustes → Actualizar biblioteca.");
+        combineEmptyView.setTextColor(theme.muted);
+        combineEmptyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
+        combineEmptyView.setGravity(Gravity.CENTER);
+        listBox.addView(combineEmptyView, new FrameLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT, Gravity.CENTER));
+
         LinearLayout.LayoutParams lLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        lLp.topMargin = dp(8);
-        page.addView(combineListView, lLp);
+        lLp.topMargin = dp(10);
+        page.addView(listBox, lLp);
 
-        LinearLayout optRow = new LinearLayout(this);
-        optRow.setOrientation(LinearLayout.HORIZONTAL);
-        optRow.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams optLp = new LinearLayout.LayoutParams(
+        LinearLayout opts = new LinearLayout(this);
+        opts.setOrientation(LinearLayout.HORIZONTAL);
+        combineShuffleBtn = makePillButton("Mezclar orden", combineShuffle);
+        combineShuffleBtn.setOnClickListener(v -> {
+            combineShuffle = !combineShuffle;
+            stylePillButton(combineShuffleBtn, combineShuffle);
+        });
+        combineInterleaveBtn = makePillButton("Espaciar artistas", combineInterleave);
+        combineInterleaveBtn.setOnClickListener(v -> {
+            combineInterleave = !combineInterleave;
+            stylePillButton(combineInterleaveBtn, combineInterleave);
+        });
+        LinearLayout.LayoutParams b1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        b1.setMarginEnd(dp(8));
+        opts.addView(combineShuffleBtn, b1);
+        opts.addView(combineInterleaveBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        LinearLayout.LayoutParams optsLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        optLp.topMargin = dp(6);
+        optsLp.topMargin = dp(8);
+        page.addView(opts, optsLp);
 
-        TextView maxLbl = new TextView(this);
-        maxLbl.setText("Máx:");
-        maxLbl.setTextColor(theme.muted);
-        maxLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        optRow.addView(maxLbl);
-
-        combineMaxInput = makePillInput("100");
-        combineMaxInput.setText(String.valueOf(combineMaxCount));
-        combineMaxInput.setInputType(InputType.TYPE_CLASS_NUMBER);
-        combineMaxInput.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams mLp = new LinearLayout.LayoutParams(dp(60), ViewGroup.LayoutParams.WRAP_CONTENT);
-        mLp.setMarginStart(dp(6));
-        mLp.setMarginEnd(dp(8));
-        optRow.addView(combineMaxInput, mLp);
-
-        combineShuffleChk = new CheckBox(this);
-        combineShuffleChk.setText("Mezclar");
-        combineShuffleChk.setTextColor(theme.text);
-        combineShuffleChk.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        combineShuffleChk.setChecked(combineShuffle);
-        optRow.addView(combineShuffleChk);
-
-        combineInterleaveChk = new CheckBox(this);
-        combineInterleaveChk.setText("Espaciar");
-        combineInterleaveChk.setTextColor(theme.text);
-        combineInterleaveChk.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        combineInterleaveChk.setChecked(combineInterleave);
-        LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        iLp.setMarginStart(dp(6));
-        optRow.addView(combineInterleaveChk, iLp);
-        page.addView(optRow, optLp);
-
-        combineGoBtn = makePillButton("Combinar ahora", true);
-        combineGoBtn.setOnClickListener(v -> onCombineClicked());
-        LinearLayout.LayoutParams goLp = new LinearLayout.LayoutParams(
+        combineCtaBtn = makeGiantPillCta("COMBINAR PLAYLISTS");
+        combineCtaBtn.setOnClickListener(v -> onCombineClicked());
+        LinearLayout.LayoutParams ctaLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        goLp.topMargin = dp(8);
-        page.addView(combineGoBtn, goLp);
-
+        ctaLp.topMargin = dp(10);
+        page.addView(combineCtaBtn, ctaLp);
         return page;
     }
 
@@ -918,121 +952,63 @@ public final class MainActivity extends Activity {
         stylePillButton(opDiffBtn, "difference".equals(op));
     }
 
-    private void updateCombineButtonLabel() {
+    private void updateCombineCtaLabel() {
         int n = selectedCombineIds.size();
-        combineGoBtn.setText(n > 0 ? ("Combinar (" + n + " seleccionadas)") : "Combinar ahora");
+        combineCtaBtn.setText(n > 0 ? ("COMBINAR (" + n + " ELEGIDAS)") : "COMBINAR PLAYLISTS");
     }
 
-    // ── Page 2: PEGAR LISTA ──────────────────────────────────────────────────
-
-    private View buildPastePage() {
-        LinearLayout page = new LinearLayout(this);
-        page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(16), dp(6), dp(16), dp(12));
-
-        TextView sub = new TextView(this);
-        sub.setText("Pega un setlist, lista de Reddit o canciones (una por línea) y Ode las busca en Spotify.");
-        sub.setTextColor(theme.muted);
-        sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        page.addView(sub);
-
-        pasteEditor = new EditText(this);
-        pasteEditor.setHint("1. Joji - SLOW DANCING IN THE DARK\n2. Radiohead - Weird Fishes\n3. Frank Ocean - Nights");
-        pasteEditor.setText(lastPasteText);
-        pasteEditor.setHintTextColor(theme.muted);
-        pasteEditor.setTextColor(theme.text);
-        pasteEditor.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
-        pasteEditor.setGravity(Gravity.TOP | Gravity.START);
-        pasteEditor.setBackground(pillOutlined(theme.card, theme.border, 18, 1.2f));
-        pasteEditor.setPadding(dp(14), dp(14), dp(14), dp(14));
-        pasteEditor.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
-        LinearLayout.LayoutParams edLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f);
-        edLp.topMargin = dp(10);
-        page.addView(pasteEditor, edLp);
-
-        LinearLayout row = new LinearLayout(this);
-        row.setOrientation(LinearLayout.HORIZONTAL);
-        LinearLayout.LayoutParams rowLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rowLp.topMargin = dp(10);
-
-        Button clearBtn = makePillButton("Limpiar", false);
-        clearBtn.setOnClickListener(v -> pasteEditor.setText(""));
-
-        resolveBtn = makePillButton("Buscar en Spotify", true);
-        resolveBtn.setOnClickListener(v -> onResolvePastedClicked());
-
-        LinearLayout.LayoutParams clLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        clLp.setMarginEnd(dp(8));
-        row.addView(clearBtn, clLp);
-        row.addView(resolveBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        page.addView(row, rowLp);
-
-        return page;
-    }
-
-    // ── Page 3: MI LISTA ─────────────────────────────────────────────────────
+    // ── Page 2: ♪ MI LISTA ───────────────────────────────────────────────────
 
     private View buildMyListPage() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(16), dp(6), dp(16), dp(8));
-
-        myListTitle = new TextView(this);
-        myListTitle.setTextColor(theme.text);
-        myListTitle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 16);
-        myListTitle.setTypeface(Typeface.DEFAULT_BOLD);
-        page.addView(myListTitle);
+        page.setPadding(dp(18), dp(10), dp(18), dp(10));
 
         myListSub = new TextView(this);
         myListSub.setText(lastMyListSub);
         myListSub.setTextColor(theme.muted);
-        myListSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        myListSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
         page.addView(myListSub);
 
         HorizontalScrollView toolsScroll = new HorizontalScrollView(this);
         toolsScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tLp.topMargin = dp(8);
-
         LinearLayout toolsRow = new LinearLayout(this);
         toolsRow.setOrientation(LinearLayout.HORIZONTAL);
 
-        Button interleaveBtn = makeChip("Espaciar artistas");
-        interleaveBtn.setOnClickListener(v -> {
+        Button interBtn = makeChip("Espaciar artistas");
+        interBtn.setOnClickListener(v -> {
             if (previewTracks.isEmpty()) return;
             previewTracks = PlaylistEngine.smartInterleave(previewTracks);
             refreshMyListUi("Artistas espaciados.");
         });
-        Button shuffleBtn = makeChip("Mezclar");
-        shuffleBtn.setOnClickListener(v -> {
+        Button shufBtn = makeChip("Mezclar");
+        shufBtn.setOnClickListener(v -> {
             if (previewTracks.isEmpty()) return;
             Collections.shuffle(previewTracks);
             refreshMyListUi("Lista mezclada.");
         });
-        Button copyListBtn = makeChip("Copiar");
-        copyListBtn.setOnClickListener(v -> copyTrackList(previewTracks));
-        Button clearListBtn = makeChip("Vaciar");
-        clearListBtn.setOnClickListener(v -> {
+        Button cpBtn = makeChip("Copiar");
+        cpBtn.setOnClickListener(v -> copyTrackList(previewTracks));
+        Button clrBtn = makeChip("Vaciar");
+        clrBtn.setOnClickListener(v -> {
             previewTracks.clear();
             reserveTracks.clear();
             refreshMyListUi("Lista vacía.");
         });
-
-        addChip(toolsRow, interleaveBtn);
-        addChip(toolsRow, shuffleBtn);
-        addChip(toolsRow, copyListBtn);
-        addChip(toolsRow, clearListBtn);
+        addChip(toolsRow, interBtn);
+        addChip(toolsRow, shufBtn);
+        addChip(toolsRow, cpBtn);
+        addChip(toolsRow, clrBtn);
         toolsScroll.addView(toolsRow);
+        LinearLayout.LayoutParams tLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        tLp.topMargin = dp(8);
         page.addView(toolsScroll, tLp);
 
         FrameLayout listBox = new FrameLayout(this);
         myListView = new ListView(this);
-        myListView.setDivider(new ColorDrawable(Color.TRANSPARENT));
-        myListView.setDividerHeight(dp(7));
+        myListView.setDivider(new ColorDrawable(theme.border));
+        myListView.setDividerHeight(dp(1));
         myListAdapter = new TrackListAdapter();
         myListView.setAdapter(myListAdapter);
         myListView.setOnItemClickListener((parent, view, pos, id) -> {
@@ -1042,7 +1018,7 @@ public final class MainActivity extends Activity {
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.MATCH_PARENT));
 
         myListEmptyView = new TextView(this);
-        myListEmptyView.setText("Todavía no hay canciones en Mi Lista.\nUsa Descubrir, Combinar, Pegar o Biblioteca.");
+        myListEmptyView.setText("Todavía no tienes canciones aquí.\nVe a Crear o Combinar para armar tu playlist.");
         myListEmptyView.setTextColor(theme.muted);
         myListEmptyView.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         myListEmptyView.setGravity(Gravity.CENTER);
@@ -1055,40 +1031,40 @@ public final class MainActivity extends Activity {
         boxLp.topMargin = dp(8);
         page.addView(listBox, boxLp);
 
-        // Clean Outlined Save Card
-        LinearLayout saveCard = new LinearLayout(this);
-        saveCard.setOrientation(LinearLayout.VERTICAL);
-        saveCard.setBackground(pillOutlined(theme.card, theme.border, 18, 1.2f));
-        saveCard.setPadding(dp(12), dp(10), dp(12), dp(10));
-        LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(
+        // Save Card
+        LinearLayout saveBox = new LinearLayout(this);
+        saveBox.setOrientation(LinearLayout.VERTICAL);
+        saveBox.setBackground(pillOutlined(theme.card, theme.border, 18, 1.1f));
+        saveBox.setPadding(dp(12), dp(10), dp(12), dp(10));
+        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        scLp.topMargin = dp(8);
+        sbLp.topMargin = dp(8);
 
         LinearLayout modeRow = new LinearLayout(this);
         modeRow.setOrientation(LinearLayout.HORIZONTAL);
-        modeCreateBtn = makePillButton("Nueva", "create".equals(exportMode));
-        modeCreateBtn.setOnClickListener(v -> setExportMode("create"));
-        modeAppendBtn = makePillButton("Anexar", "append".equals(exportMode));
-        modeAppendBtn.setOnClickListener(v -> setExportMode("append"));
-        modeSyncBtn = makePillButton("Sync", "sync".equals(exportMode));
-        modeSyncBtn.setOnClickListener(v -> setExportMode("sync"));
+        saveModeNewBtn = makePillButton("Nueva", "create".equals(exportMode));
+        saveModeNewBtn.setOnClickListener(v -> setExportMode("create"));
+        saveModeAppendBtn = makePillButton("Anexar", "append".equals(exportMode));
+        saveModeAppendBtn.setOnClickListener(v -> setExportMode("append"));
+        saveModeSyncBtn = makePillButton("Sync", "sync".equals(exportMode));
+        saveModeSyncBtn.setOnClickListener(v -> setExportMode("sync"));
 
         LinearLayout.LayoutParams m1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         m1.setMarginEnd(dp(6));
-        modeRow.addView(modeCreateBtn, m1);
+        modeRow.addView(saveModeNewBtn, m1);
         LinearLayout.LayoutParams m2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
         m2.setMarginEnd(dp(6));
-        modeRow.addView(modeAppendBtn, m2);
-        modeRow.addView(modeSyncBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        saveCard.addView(modeRow);
+        modeRow.addView(saveModeAppendBtn, m2);
+        modeRow.addView(saveModeSyncBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        saveBox.addView(modeRow);
 
-        exportNameInput = makePillInput("Nombre para tu playlist…");
+        exportNameInput = makePillInput("Nombre de tu nueva playlist…");
         exportNameInput.setText(lastExportName);
         exportNameInput.setVisibility("create".equals(exportMode) ? View.VISIBLE : View.GONE);
-        LinearLayout.LayoutParams nLp = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams enLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        nLp.topMargin = dp(8);
-        saveCard.addView(exportNameInput, nLp);
+        enLp.topMargin = dp(8);
+        saveBox.addView(exportNameInput, enLp);
 
         targetPlBtn = makePillButton(
             targetPlaylistName.isEmpty() ? "Elegir playlist destino ▾" : ("Destino: " + targetPlaylistName + " ▾"),
@@ -1096,72 +1072,84 @@ public final class MainActivity extends Activity {
         );
         targetPlBtn.setVisibility("create".equals(exportMode) ? View.GONE : View.VISIBLE);
         targetPlBtn.setOnClickListener(v -> showTargetPlaylistPicker());
-        LinearLayout.LayoutParams tgtLp = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams tpLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        tgtLp.topMargin = dp(8);
-        saveCard.addView(targetPlBtn, tgtLp);
+        tpLp.topMargin = dp(8);
+        saveBox.addView(targetPlBtn, tpLp);
 
-        LinearLayout saveBottom = new LinearLayout(this);
-        saveBottom.setOrientation(LinearLayout.HORIZONTAL);
-        saveBottom.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams sbLp = new LinearLayout.LayoutParams(
+        LinearLayout foot = new LinearLayout(this);
+        foot.setOrientation(LinearLayout.HORIZONTAL);
+        foot.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams fLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sbLp.topMargin = dp(8);
+        fLp.topMargin = dp(8);
 
         dryRunChk = new CheckBox(this);
         dryRunChk.setText("Simular");
         dryRunChk.setTextColor(theme.text);
         dryRunChk.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
 
-        exportBtn = makePillButton("Guardar en Spotify", true);
-        exportBtn.setOnClickListener(v -> onExportClicked());
+        exportCtaBtn = makePillButton("GUARDAR EN SPOTIFY", true);
+        exportCtaBtn.setOnClickListener(v -> onExportClicked());
 
         LinearLayout.LayoutParams drLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         drLp.setMarginEnd(dp(8));
-        saveBottom.addView(dryRunChk, drLp);
-        saveBottom.addView(exportBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        saveCard.addView(saveBottom, sbLp);
+        foot.addView(dryRunChk, drLp);
+        foot.addView(exportCtaBtn, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+        saveBox.addView(foot, fLp);
 
-        page.addView(saveCard, scLp);
+        page.addView(saveBox, sbLp);
         return page;
     }
 
     private void setExportMode(String mode) {
         exportMode = mode;
-        stylePillButton(modeCreateBtn, "create".equals(mode));
-        stylePillButton(modeAppendBtn, "append".equals(mode));
-        stylePillButton(modeSyncBtn, "sync".equals(mode));
+        stylePillButton(saveModeNewBtn, "create".equals(mode));
+        stylePillButton(saveModeAppendBtn, "append".equals(mode));
+        stylePillButton(saveModeSyncBtn, "sync".equals(mode));
         boolean isCreate = "create".equals(mode);
         exportNameInput.setVisibility(isCreate ? View.VISIBLE : View.GONE);
         targetPlBtn.setVisibility(isCreate ? View.GONE : View.VISIBLE);
     }
 
-    // ── Page 4: BIBLIOTECA (Circular Stat Rings + Pill List) ─────────────────
+    // ── Page 3: ◎ BIBLIOTECA (Real Stats Bar Chart + Clean Hairline List) ────
 
     private View buildLibraryPage() {
         LinearLayout page = new LinearLayout(this);
         page.setOrientation(LinearLayout.VERTICAL);
-        page.setPadding(dp(16), dp(6), dp(16), dp(8));
+        page.setPadding(dp(18), dp(12), dp(18), dp(8));
 
-        // 3 Circular Stat Rings (like "Progress" screen in Reference Image 1!)
-        LinearLayout ringsRow = new LinearLayout(this);
-        ringsRow.setOrientation(LinearLayout.HORIZONTAL);
-        ringsRow.setGravity(Gravity.CENTER);
-        LinearLayout.LayoutParams rrLp = new LinearLayout.LayoutParams(
+        // Real Stats Card (3 Bold Numbers + Real Vertical Bar Chart from Image 1!)
+        LinearLayout statsCard = new LinearLayout(this);
+        statsCard.setOrientation(LinearLayout.VERTICAL);
+        statsCard.setBackground(pillOutlined(theme.card, theme.border, 18, 1.1f));
+        statsCard.setPadding(dp(14), dp(12), dp(14), dp(10));
+
+        LinearLayout numsRow = new LinearLayout(this);
+        numsRow.setOrientation(LinearLayout.HORIZONTAL);
+        statPlsNum = addBigStatCol(numsRow, "PLAYLISTS");
+        statTracksNum = addBigStatCol(numsRow, "CANCIONES");
+        statArtistsNum = addBigStatCol(numsRow, "ARTISTAS");
+        statsCard.addView(numsRow);
+
+        barChartView = new PlaylistBarChartView(this);
+        barChartView.setTheme(theme);
+        LinearLayout.LayoutParams bcLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(76));
+        bcLp.topMargin = dp(8);
+        statsCard.addView(barChartView, bcLp);
+        page.addView(statsCard);
+
+        // Search Bar (Image 3 style)
+        LinearLayout searchRow = new LinearLayout(this);
+        searchRow.setOrientation(LinearLayout.HORIZONTAL);
+        searchRow.setGravity(Gravity.CENTER_VERTICAL);
+        LinearLayout.LayoutParams srLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rrLp.bottomMargin = dp(10);
+        srLp.topMargin = dp(10);
 
-        ringPlsNum = addCircularStatBadge(ringsRow, "Playlists", () -> showPlaylistsOverview());
-        ringTracksNum = addCircularStatBadge(ringsRow, "Canciones", () -> showPlaylistsOverview());
-        ringArtistsNum = addCircularStatBadge(ringsRow, "Artistas", () -> runLibraryQuery("¿Qué artistas tengo?"));
-        page.addView(ringsRow, rrLp);
-
-        LinearLayout askRow = new LinearLayout(this);
-        askRow.setOrientation(LinearLayout.HORIZONTAL);
-        askRow.setGravity(Gravity.CENTER_VERTICAL);
-
-        queryInput = makePillInput("Ej: canciones de Joji…");
+        queryInput = makePillInput("Busca artista o canción…");
         queryInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
         queryInput.setOnEditorActionListener((v, actionId, event) -> {
             hideKeyboard();
@@ -1169,55 +1157,54 @@ public final class MainActivity extends Activity {
             return true;
         });
 
-        Button askBtn = makePillButton("Buscar", true);
-        askBtn.setOnClickListener(v -> {
+        Button searchBtn = makePillButton("Buscar", true);
+        searchBtn.setOnClickListener(v -> {
             hideKeyboard();
             runLibraryQuery(queryInput.getText().toString());
         });
 
-        LinearLayout.LayoutParams inLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        inLp.setMarginEnd(dp(8));
-        askRow.addView(queryInput, inLp);
-        askRow.addView(askBtn, new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams qLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        qLp.setMarginEnd(dp(8));
+        searchRow.addView(queryInput, qLp);
+        searchRow.addView(searchBtn, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        page.addView(askRow);
+        page.addView(searchRow, srLp);
 
+        // Quick Filter Pills
         HorizontalScrollView chipsScroll = new HorizontalScrollView(this);
         chipsScroll.setHorizontalScrollBarEnabled(false);
-        LinearLayout.LayoutParams chipsLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        chipsLp.topMargin = dp(8);
-
         LinearLayout chipsRow = new LinearLayout(this);
         chipsRow.setOrientation(LinearLayout.HORIZONTAL);
 
-        Button chipPls = makeChip("Mis playlists");
+        Button chipPls = makeChip("Playlists");
         chipPls.setOnClickListener(v -> showPlaylistsOverview());
         Button chipArtists = makeChip("Artistas");
         chipArtists.setOnClickListener(v -> runLibraryQuery("¿Qué artistas tengo?"));
-        chipArtist = makeChip("Canciones de Billie Eilish");
-        chipArtist.setOnClickListener(v -> {
+        libChipTopArtist = makeChip("Top Artista");
+        libChipTopArtist.setOnClickListener(v -> {
             String top = LibraryQA.topArtist(playlists);
             runLibraryQuery("Dame todas las canciones que tenga de " + (top != null ? top : "Billie Eilish"));
         });
-
         addChip(chipsRow, chipPls);
         addChip(chipsRow, chipArtists);
-        addChip(chipsRow, chipArtist);
+        addChip(chipsRow, libChipTopArtist);
         chipsScroll.addView(chipsRow);
-        page.addView(chipsScroll, chipsLp);
+        LinearLayout.LayoutParams csLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        csLp.topMargin = dp(8);
+        page.addView(chipsScroll, csLp);
 
+        // Summary + Actions
         LinearLayout resBar = new LinearLayout(this);
         resBar.setOrientation(LinearLayout.HORIZONTAL);
         resBar.setGravity(Gravity.CENTER_VERTICAL);
-        LinearLayout.LayoutParams resLp = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams rbLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        resLp.topMargin = dp(8);
-        resLp.bottomMargin = dp(6);
+        rbLp.topMargin = dp(8);
+        rbLp.bottomMargin = dp(4);
 
         summaryLabel = new TextView(this);
-        summaryLabel.setText("Conecta Spotify para ver tus playlists.");
-        summaryLabel.setTextColor(theme.text);
+        summaryLabel.setTextColor(theme.muted);
         summaryLabel.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         summaryLabel.setTypeface(Typeface.DEFAULT_BOLD);
 
@@ -1230,21 +1217,21 @@ public final class MainActivity extends Activity {
         copyBtn.setOnClickListener(v -> copyLibraryResult());
 
         resBar.addView(summaryLabel, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        LinearLayout.LayoutParams sendLp = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams smLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        sendLp.setMarginStart(dp(6));
-        resBar.addView(sendToMyListBtn, sendLp);
-
+        smLp.setMarginStart(dp(6));
+        resBar.addView(sendToMyListBtn, smLp);
         LinearLayout.LayoutParams cpLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         cpLp.setMarginStart(dp(6));
         resBar.addView(copyBtn, cpLp);
-        page.addView(resBar, resLp);
+        page.addView(resBar, rbLp);
 
+        // Crisp Hairline-Separated List (EXACT Image 3 "Search Food" cleanliness!)
         FrameLayout box = new FrameLayout(this);
         libraryList = new ListView(this);
-        libraryList.setDivider(new ColorDrawable(Color.TRANSPARENT));
-        libraryList.setDividerHeight(dp(7));
+        libraryList.setDivider(new ColorDrawable(theme.border));
+        libraryList.setDividerHeight(dp(1));
         libraryAdapter = new LibraryAdapter();
         libraryList.setAdapter(libraryAdapter);
         libraryList.setOnItemClickListener((parent, view, pos, id) -> onLibraryRowClicked(pos));
@@ -1264,56 +1251,461 @@ public final class MainActivity extends Activity {
         return page;
     }
 
-    private TextView addCircularStatBadge(LinearLayout row, String label, Runnable onClick) {
+    private TextView addBigStatCol(LinearLayout row, String label) {
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
         col.setGravity(Gravity.CENTER);
-        col.setOnClickListener(v -> onClick.run());
+
+        TextView num = new TextView(this);
+        num.setText("0");
+        num.setTextColor(theme.text);
+        num.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        num.setTypeface(Typeface.DEFAULT_BOLD);
+        col.addView(num);
 
         TextView lbl = new TextView(this);
         lbl.setText(label);
         lbl.setTextColor(theme.muted);
-        lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
-        lbl.setPadding(0, 0, 0, dp(4));
+        lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+        lbl.setLetterSpacing(0.06f);
         col.addView(lbl);
 
-        TextView circle = new TextView(this);
-        circle.setText("0");
-        circle.setGravity(Gravity.CENTER);
-        circle.setTextColor(theme.text);
-        circle.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        circle.setTypeface(Typeface.DEFAULT_BOLD);
-        circle.setBackground(circleOutlined(theme.inputBg, theme.border, 1.4f));
-        col.addView(circle, new LinearLayout.LayoutParams(dp(58), dp(58)));
-
         row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        return circle;
+        return num;
     }
 
-    // ── Menus & Theme Picker (All 18 PC Themes!) ─────────────────────────────
+    // ── Page 4: ⚙ AJUSTES (EXACT Image 1 "Settings" Screen!) ─────────────────
 
-    private void showMainMenuDialog() {
-        String updLabel = (availableUpdate != null && availableUpdate.updateAvailable)
-            ? "⬇ Actualizaciones (¡NUEVA VERSIÓN!)"
-            : "⬇ Actualizaciones (OTA)";
-        String[] items = {
-            "🎨 Cambiar tema (" + theme.name + ")",
-            "🔄 Leer playlists de Spotify",
-            "🚫 Exclusiones, Filtros y Lista Negra",
-            updLabel,
-            "👤 Cuenta Spotify"
-        };
+    private View buildSettingsPage() {
+        ScrollView scroll = new ScrollView(this);
+        scroll.setFillViewport(true);
+
+        LinearLayout page = new LinearLayout(this);
+        page.setOrientation(LinearLayout.VERTICAL);
+        page.setPadding(dp(22), dp(18), dp(22), dp(24));
+        page.setGravity(Gravity.CENTER_HORIZONTAL);
+
+        // Centered Avatar + Name (EXACT Image 1 Settings header!)
+        settingsAvatar = new TextView(this);
+        settingsAvatar.setGravity(Gravity.CENTER);
+        settingsAvatar.setTextSize(TypedValue.COMPLEX_UNIT_SP, 26);
+        settingsAvatar.setTypeface(Typeface.DEFAULT_BOLD);
+        settingsAvatar.setTextColor(theme.text);
+        settingsAvatar.setBackground(pillOutlined(theme.card, theme.text, 18, 1.5f));
+        settingsAvatar.setOnClickListener(v -> showConnectDialog());
+        page.addView(settingsAvatar, new LinearLayout.LayoutParams(dp(68), dp(68)));
+
+        settingsUserName = new TextView(this);
+        settingsUserName.setGravity(Gravity.CENTER);
+        settingsUserName.setTextColor(theme.text);
+        settingsUserName.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+        settingsUserName.setTypeface(Typeface.DEFAULT_BOLD);
+        settingsUserName.setPadding(0, dp(10), 0, dp(2));
+        page.addView(settingsUserName);
+
+        settingsUserSub = new TextView(this);
+        settingsUserSub.setGravity(Gravity.CENTER);
+        settingsUserSub.setTextColor(theme.muted);
+        settingsUserSub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        settingsUserSub.setPadding(0, 0, 0, dp(18));
+        page.addView(settingsUserSub);
+
+        // Clean Hairline Settings Rows (NO fake progress bars, ZERO repo input!)
+        settingsThemeVal = addSettingsRow(page, "TEMA DE COLOR", theme.name, false, this::showThemePickerDialog);
+        settingsSyncVal = addSettingsRow(page, "ACTUALIZAR BIBLIOTECA", "Leer playlists", false, this::syncPlaylists);
+        addSettingsRow(page, "PEGAR LISTA DE TEXTO", "Abrir ›", false, this::showPasteSetlistDialog);
+        settingsExplicitVal = addSettingsRow(page, "CONTENIDO EXPLÍCITO", "Indistinto", false, this::showFiltersDialog);
+        settingsExcludedVal = addSettingsRow(page, "EXCLUIR PLAYLISTS", "0 activas", false, this::showFiltersDialog);
+        settingsBlacklistVal = addSettingsRow(page, "LISTA NEGRA", "0 bloqueadas", false, this::showBlacklistDialog);
+        settingsUpdateBadge = addSettingsRow(page, "ACTUALIZACIÓN", "v" + updater.getInstalledVersionName(), true, this::onSettingsUpdateRowClicked);
+        settingsAccountVal = addSettingsRow(page, "CUENTA SPOTIFY", "Configurar", false, this::showConnectDialog);
+
+        scroll.addView(page);
+        return scroll;
+    }
+
+    private TextView addSettingsRow(LinearLayout parent, String label, String value, boolean asBadge, Runnable onClick) {
+        LinearLayout row = new LinearLayout(this);
+        row.setOrientation(LinearLayout.HORIZONTAL);
+        row.setGravity(Gravity.CENTER_VERTICAL);
+        row.setPadding(dp(2), dp(14), dp(2), dp(14));
+        row.setOnClickListener(v -> onClick.run());
+
+        TextView lbl = new TextView(this);
+        lbl.setText(label);
+        lbl.setTextColor(theme.text);
+        lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        lbl.setTypeface(Typeface.DEFAULT_BOLD);
+        lbl.setLetterSpacing(0.05f);
+        row.addView(lbl, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        TextView val = new TextView(this);
+        val.setText(value);
+        val.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        if (asBadge) {
+            val.setTypeface(Typeface.DEFAULT_BOLD);
+            val.setPadding(dp(12), dp(4), dp(12), dp(4));
+            val.setBackground(pillOutlined(theme.inputBg, theme.border, 10, 1.0f));
+            val.setTextColor(theme.text);
+        } else {
+            val.setTextColor(theme.muted);
+        }
+        row.addView(val);
+        parent.addView(row, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        View line = new View(this);
+        line.setBackgroundColor(theme.border);
+        parent.addView(line, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+        return val;
+    }
+
+    private void onSettingsUpdateRowClicked() {
+        if (availableUpdate != null && availableUpdate.updateAvailable) {
+            downloadAndInstallUpdate(availableUpdate);
+        } else {
+            checkUpdatesAsync(false);
+        }
+    }
+
+    // ── Actions: Create / Combine / Paste / Export ───────────────────────────
+
+    private void onCreatePlaylistClicked() {
+        if (!requireConnected()) return;
+        clearError();
+        hideKeyboard();
+
+        boolean isRandom = selectedMoodIndices.contains(MOODS.length - 1);
+        List<String> seeds = new ArrayList<>();
+        if (!isRandom) {
+            seeds.addAll(selectedArtistSeeds);
+            for (int idx : selectedMoodIndices) {
+                if (idx >= 0 && idx < MOODS.length && !"__RANDOM__".equals(MOODS[idx][2])) {
+                    seeds.add(MOODS[idx][2]);
+                }
+            }
+            seeds.addAll(PlaylistEngine.parseCsvTokens(extraSeedInput.getText().toString()));
+        }
+
+        Models.FilterConfig cfg = new Models.FilterConfig(createCount, explicitMode);
+        List<Models.Track> excluded = collectExcludedTracks(null);
+        List<Models.Playlist> libSnap = new ArrayList<>(playlists);
+        Set<String> dismSnap = new HashSet<>(dismissedIds);
+
+        if ("deep".equals(createMode) || "radar".equals(createMode)) {
+            List<String> artists = new ArrayList<>(selectedArtistSeeds);
+            artists.addAll(PlaylistEngine.parseCsvTokens(extraSeedInput.getText().toString()));
+            if (artists.isEmpty()) {
+                String top = LibraryQA.topArtist(playlists);
+                if (top != null) artists.add(top);
+            }
+            if (artists.isEmpty()) {
+                showError("Toca al menos un artista arriba para explorar sus " + ("deep".equals(createMode) ? "Deep Cuts." : "estrenos."));
+                return;
+            }
+            final List<String> finalArtists = artists;
+            final boolean isDeep = "deep".equals(createMode);
+            setBusy(true, isDeep ? "Explorando discografía…" : "Buscando estrenos recientes…");
+            executor.execute(() -> {
+                try {
+                    Models.ProposalBundle bundle = isDeep
+                        ? api.discoverDeepCuts(finalArtists, excluded, dismSnap, blacklist, cfg,
+                            msg -> runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) headerSub.setText(msg); }))
+                        : api.findNewReleases(finalArtists, 90, excluded, dismSnap, blacklist, cfg,
+                            msg -> runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) headerSub.setText(msg); }));
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        setBusy(false, null);
+                        if (bundle.curation.tracks.isEmpty()) {
+                            refreshAllState();
+                            showError(isDeep
+                                ? "No se encontraron canciones nuevas para esos artistas."
+                                : "No hay lanzamientos en los últimos 90 días para: " + String.join(", ", finalArtists));
+                        } else {
+                            String prefix = isDeep ? "Deep Cuts — " : "Estrenos — ";
+                            loadBundleIntoMyList(bundle, prefix + String.join(", ", finalArtists));
+                        }
+                    });
+                } catch (Exception e) {
+                    runOnUiThread(() -> {
+                        if (isFinishing() || isDestroyed()) return;
+                        setBusy(false, null);
+                        refreshAllState();
+                        showError("Error: " + safeMsg(e));
+                    });
+                }
+            });
+            return;
+        }
+
+        // Normal or Random mix
+        setBusy(true, seeds.isEmpty() ? "Armando playlist sorpresa…" : "Buscando canciones…");
+        executor.execute(() -> {
+            try {
+                Models.ProposalBundle bundle = api.discoverTracks(
+                    seeds, excluded, libSnap, dismSnap, blacklist, cfg,
+                    msg -> runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) headerSub.setText(msg); })
+                );
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    setBusy(false, null);
+                    String name = buildFriendlyPlaylistName(isRandom);
+                    loadBundleIntoMyList(bundle, name);
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    setBusy(false, null);
+                    refreshAllState();
+                    showError("Error creando playlist: " + safeMsg(e));
+                });
+            }
+        });
+    }
+
+    private String buildFriendlyPlaylistName(boolean isRandom) {
+        if (isRandom) return "Ode — Sorpresa";
+        List<String> parts = new ArrayList<>(selectedArtistSeeds);
+        for (int idx : selectedMoodIndices) {
+            if (idx >= 0 && idx < MOODS.length) parts.add(MOODS[idx][1]);
+        }
+        String extra = extraSeedInput.getText().toString().trim();
+        if (!extra.isEmpty()) parts.add(extra);
+        if (parts.isEmpty()) return "Ode — Mix";
+        return "Ode — " + String.join(" · ", parts.subList(0, Math.min(2, parts.size())));
+    }
+
+    private void onCombineClicked() {
+        if (selectedCombineIds.isEmpty()) {
+            showError("Toca al menos una playlist para combinar.");
+            return;
+        }
+        clearError();
+        List<List<Models.Track>> groups = new ArrayList<>();
+        List<String> names = new ArrayList<>();
+        for (String id : selectedCombineIds) {
+            Models.Playlist pl = findPlaylistByIdOrName(id, null);
+            if (pl != null && !pl.tracks.isEmpty()) {
+                groups.add(pl.tracks);
+                names.add(pl.name);
+            }
+        }
+        if (groups.isEmpty()) {
+            showError("Esas playlists no tienen canciones leídas. Ve a Ajustes → Actualizar biblioteca.");
+            return;
+        }
+
+        List<Models.Track> excluded = collectExcludedTracks(selectedCombineIds);
+        List<Models.Track> candidates;
+        if ("intersection".equals(combineOp)) {
+            candidates = PlaylistEngine.setIntersection(groups);
+        } else if ("difference".equals(combineOp)) {
+            List<List<Models.Track>> sub = new ArrayList<>();
+            for (int i = 1; i < groups.size(); i++) sub.add(groups.get(i));
+            if (!excluded.isEmpty()) sub.add(excluded);
+            candidates = PlaylistEngine.setDifference(groups.get(0), sub);
+            excluded = Collections.emptyList();
+        } else {
+            candidates = PlaylistEngine.setUnion(groups);
+        }
+
+        if (combineShuffle) Collections.shuffle(candidates);
+        else if (combineInterleave) candidates = PlaylistEngine.smartInterleave(candidates);
+
+        Models.FilterConfig cfg = new Models.FilterConfig(Math.max(100, candidates.size()), explicitMode);
+        Models.ProposalBundle bundle = PlaylistEngine.curateWithReserve(
+            candidates, excluded, dismissedIds, blacklist, cfg
+        );
+        String suggested = names.size() == 1 ? (names.get(0) + " (Mix)") : ("Mix — " + names.get(0) + " + " + (names.size() - 1));
+        loadBundleIntoMyList(bundle, suggested);
+    }
+
+    private void showPasteSetlistDialog() {
+        EditText editor = new EditText(this);
+        editor.setHint("1. Joji - SLOW DANCING IN THE DARK\n2. Radiohead - Weird Fishes");
+        editor.setHintTextColor(theme.muted);
+        editor.setTextColor(theme.text);
+        editor.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        editor.setGravity(Gravity.TOP | Gravity.START);
+        editor.setMinLines(6);
+        editor.setBackground(pillOutlined(theme.inputBg, theme.border, 14, 1.0f));
+        editor.setPadding(dp(12), dp(10), dp(12), dp(10));
+        editor.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+
         new AlertDialog.Builder(this, dialogThemeId())
-            .setTitle("Ode Playlist Studio")
-            .setItems(items, (d, which) -> {
-                if (which == 0) showThemePickerDialog();
-                else if (which == 1) syncPlaylists();
-                else if (which == 2) showFiltersDialog();
-                else if (which == 3) showUpdateDialog();
-                else if (which == 4) showConnectDialog();
+            .setTitle("Pegar lista de canciones")
+            .setView(wrapDialogView(editor))
+            .setPositiveButton("Buscar en Spotify", (d, w) -> {
+                if (!requireConnected()) return;
+                String raw = editor.getText().toString().trim();
+                if (raw.isEmpty()) return;
+                clearError();
+                setBusy(true, "Buscando canciones en Spotify…");
+                executor.execute(() -> {
+                    try {
+                        Models.ResolveResult res = api.resolveFreeform(raw, msg ->
+                            runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) headerSub.setText(msg); })
+                        );
+                        runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            setBusy(false, null);
+                            previewTracks = new ArrayList<>(res.matched);
+                            reserveTracks = new ArrayList<>();
+                            lastExportName = "Ode — Setlist";
+                            exportNameInput.setText(lastExportName);
+                            String sub = res.matched.size() + " encontradas"
+                                + (res.unmatched.isEmpty() ? "" : (" · " + res.unmatched.size() + " no encontradas"));
+                            refreshMyListUi(sub);
+                            refreshAllState();
+                            selectTab(TAB_MYLIST);
+                        });
+                    } catch (Exception e) {
+                        runOnUiThread(() -> {
+                            if (isFinishing() || isDestroyed()) return;
+                            setBusy(false, null);
+                            refreshAllState();
+                            showError("Error buscando lista: " + safeMsg(e));
+                        });
+                    }
+                });
             })
+            .setNegativeButton("Cancelar", null)
             .show();
     }
+
+    private void loadBundleIntoMyList(Models.ProposalBundle bundle, String suggestedName) {
+        previewTracks = new ArrayList<>(bundle.curation.tracks);
+        reserveTracks = new ArrayList<>(bundle.reserveTracks);
+        lastExportName = suggestedName;
+        exportNameInput.setText(suggestedName);
+        Models.CurationResult c = bundle.curation;
+        String sub = c.tracks.size() + " canciones listas"
+            + (c.removedDuplicates > 0 ? (" · " + c.removedDuplicates + " repetidas quitadas") : "")
+            + (reserveTracks.isEmpty() ? "" : (" · " + reserveTracks.size() + " de repuesto"));
+        refreshMyListUi(sub);
+        refreshAllState();
+        selectTab(TAB_MYLIST);
+    }
+
+    private void onExportClicked() {
+        if (!requireConnected()) return;
+        if (previewTracks.isEmpty()) {
+            showError("No hay canciones en Mi Lista para guardar.");
+            return;
+        }
+        if (!"create".equals(exportMode) && targetPlaylistId.isEmpty()) {
+            showTargetPlaylistPicker();
+            return;
+        }
+        clearError();
+        hideKeyboard();
+        final List<Models.Track> snap = new ArrayList<>(previewTracks);
+        final String mode = exportMode;
+        final String plName = exportNameInput.getText().toString().trim();
+        final String tgtId = targetPlaylistId;
+        final String tgtName = targetPlaylistName;
+        final boolean dryRun = dryRunChk.isChecked();
+
+        setBusy(true, dryRun ? "Simulando…" : "Guardando en Spotify…");
+        executor.execute(() -> {
+            try {
+                Models.ExportReport rep = api.exportTracks(snap, mode, plName, tgtId, tgtName, dryRun, msg ->
+                    runOnUiThread(() -> { if (!isFinishing() && !isDestroyed()) headerSub.setText(msg); })
+                );
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    setBusy(false, null);
+                    refreshAllState();
+                    String prefix = rep.dryRun ? "[SIMULACIÓN] " : "";
+                    String msg = prefix + "\"" + rep.playlistName + "\": +" + rep.addedCount + " agregadas";
+                    if (rep.skippedCount > 0) msg += " · " + rep.skippedCount + " ya estaban";
+                    if (rep.removedCount > 0) msg += " · -" + rep.removedCount + " quitadas";
+                    new AlertDialog.Builder(this, dialogThemeId())
+                        .setTitle(rep.dryRun ? "Simulación" : "¡Guardado en Spotify!")
+                        .setMessage(msg)
+                        .setPositiveButton("Listo", null)
+                        .show();
+                });
+            } catch (Exception e) {
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed()) return;
+                    setBusy(false, null);
+                    refreshAllState();
+                    showError("Error guardando: " + safeMsg(e));
+                });
+            }
+        });
+    }
+
+    private List<Models.Track> collectExcludedTracks(Set<String> ignoreIds) {
+        List<Models.Track> out = new ArrayList<>();
+        for (Models.Playlist pl : playlists) {
+            if (!excludedPlaylistIds.contains(pl.id)) continue;
+            if (ignoreIds != null && ignoreIds.contains(pl.id)) continue;
+            out.addAll(pl.tracks);
+        }
+        return out;
+    }
+
+    // ── Library Handlers ─────────────────────────────────────────────────────
+
+    private void showPlaylistsOverview() {
+        queryInput.setText("");
+        applyLibraryResult(LibraryQA.listPlaylistsResult(playlists));
+    }
+
+    private void runLibraryQuery(String text) {
+        clearError();
+        queryInput.setText(text);
+        applyLibraryResult(LibraryQA.answer(text, playlists));
+    }
+
+    private void applyLibraryResult(Models.QueryResult res) {
+        lastLibraryResult = res;
+        summaryLabel.setText(res.summary);
+        sendToMyListBtn.setVisibility(!res.matches.isEmpty() ? View.VISIBLE : View.GONE);
+        copyBtn.setVisibility((!res.matches.isEmpty() || !res.artists.isEmpty() || !res.playlists.isEmpty())
+            ? View.VISIBLE : View.GONE);
+        libraryAdapter.setResult(res);
+        libraryList.setSelection(0);
+        updateLibraryEmptyState();
+    }
+
+    private void sendLibraryMatchesToMyList() {
+        if (lastLibraryResult == null || lastLibraryResult.matches.isEmpty()) return;
+        List<Models.Track> tracks = new ArrayList<>(lastLibraryResult.matches.size());
+        for (Models.TrackMatch m : lastLibraryResult.matches) tracks.add(m.track);
+        previewTracks = tracks;
+        reserveTracks = new ArrayList<>();
+        String subj = LibraryQA.extractSubject(queryInput.getText().toString());
+        lastExportName = subj.isEmpty() ? "Ode — Biblioteca" : ("Ode — " + subj);
+        exportNameInput.setText(lastExportName);
+        refreshMyListUi(tracks.size() + " canciones desde Biblioteca");
+        refreshAllState();
+        selectTab(TAB_MYLIST);
+    }
+
+    private void onLibraryRowClicked(int position) {
+        if (lastLibraryResult == null) return;
+        if (!lastLibraryResult.playlists.isEmpty() && position < lastLibraryResult.playlists.size()) {
+            Models.PlaylistCount pc = lastLibraryResult.playlists.get(position);
+            Models.Playlist found = findPlaylistByIdOrName(pc.id, pc.name);
+            if (found != null) {
+                queryInput.setText("");
+                applyLibraryResult(LibraryQA.tracksForPlaylist(found));
+            }
+            return;
+        }
+        if (!lastLibraryResult.artists.isEmpty() && position < lastLibraryResult.artists.size()) {
+            runLibraryQuery("Canciones de " + lastLibraryResult.artists.get(position).artist);
+            return;
+        }
+        if (!lastLibraryResult.matches.isEmpty() && position < lastLibraryResult.matches.size()) {
+            openTrackInSpotify(lastLibraryResult.matches.get(position).track);
+        }
+    }
+
+    // ── Dialogs (Theme Picker, Track Actions, Filters, Blacklist, Account) ───
 
     private void showThemePickerDialog() {
         ScrollView scroll = new ScrollView(this);
@@ -1367,350 +1759,32 @@ public final class MainActivity extends Activity {
         scroll.addView(list);
 
         dlgRef[0] = new AlertDialog.Builder(this, dialogThemeId())
-            .setTitle("Tema de color (" + UiThemes.ALL.length + ")")
+            .setTitle("Elige tu tema")
             .setView(scroll)
             .setNegativeButton("Cerrar", null)
             .show();
-    }
-
-    // ── Actions: Discover / Deep Cuts / Radar / Combine / Paste / Export ─────
-
-    private int readTargetCount(EditText field, int fallback) {
-        try {
-            int v = Integer.parseInt(field.getText().toString().trim());
-            return Math.max(5, Math.min(1500, v));
-        } catch (Exception e) {
-            return fallback;
-        }
-    }
-
-    private List<Models.Track> collectExcludedTracks(Set<String> ignoreIds) {
-        List<Models.Track> out = new ArrayList<>();
-        for (Models.Playlist pl : playlists) {
-            if (!excludedPlaylistIds.contains(pl.id)) continue;
-            if (ignoreIds != null && ignoreIds.contains(pl.id)) continue;
-            out.addAll(pl.tracks);
-        }
-        return out;
-    }
-
-    private void onDiscoverGenerate(boolean forceRandom) {
-        if (!requireConnected()) return;
-        clearError();
-        hideKeyboard();
-        List<String> seeds = forceRandom
-            ? Collections.emptyList()
-            : PlaylistEngine.parseCsvTokens(seedInput.getText().toString());
-        Models.FilterConfig cfg = new Models.FilterConfig(discoverCount, explicitMode);
-        List<Models.Track> excluded = collectExcludedTracks(null);
-        List<Models.Playlist> libSnap = new ArrayList<>(playlists);
-        Set<String> dismSnap = new HashSet<>(dismissedIds);
-
-        setBusy(true, forceRandom || seeds.isEmpty() ? "Generando playlist Random…" : "Buscando en Spotify…");
-        executor.execute(() -> {
-            try {
-                Models.ProposalBundle bundle = api.discoverTracks(
-                    seeds, excluded, libSnap, dismSnap, blacklist, cfg,
-                    msg -> runOnUiThread(() -> {
-                        if (!isFinishing() && !isDestroyed()) statusLabel.setText(msg);
-                    })
-                );
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    setBusy(false, null);
-                    String defaultName = seeds.isEmpty() ? "Ode — Random Discovery" : ("Ode — " + String.join(", ", seeds));
-                    loadBundleIntoMyList(bundle, defaultName, "Descubrimiento");
-                });
-            } catch (Exception e) {
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    setBusy(false, null);
-                    refreshAllState();
-                    showError("Error generando playlist: " + safeMsg(e));
-                });
-            }
-        });
-    }
-
-    private void onDeepCutsClicked() {
-        if (!requireConnected()) return;
-        List<String> artists = PlaylistEngine.parseCsvTokens(seedInput.getText().toString());
-        if (artists.isEmpty()) {
-            String top = LibraryQA.topArtist(playlists);
-            if (top != null) {
-                artists = Collections.singletonList(top);
-                seedInput.setText(top);
-            } else {
-                showError("Escribe al menos un artista para explorar sus Deep Cuts.");
-                return;
-            }
-        }
-        clearError();
-        hideKeyboard();
-        Models.FilterConfig cfg = new Models.FilterConfig(Math.max(30, discoverCount), explicitMode);
-        List<Models.Track> excluded = collectExcludedTracks(null);
-        Set<String> dismSnap = new HashSet<>(dismissedIds);
-        final List<String> finalArtists = artists;
-
-        setBusy(true, "Explorando Deep Cuts…");
-        executor.execute(() -> {
-            try {
-                Models.ProposalBundle bundle = api.discoverDeepCuts(
-                    finalArtists, excluded, dismSnap, blacklist, cfg,
-                    msg -> runOnUiThread(() -> {
-                        if (!isFinishing() && !isDestroyed()) statusLabel.setText(msg);
-                    })
-                );
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    setBusy(false, null);
-                    loadBundleIntoMyList(bundle, "Deep Cuts — " + String.join(", ", finalArtists), "Deep Cuts");
-                });
-            } catch (Exception e) {
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    setBusy(false, null);
-                    refreshAllState();
-                    showError("Error en Deep Cuts: " + safeMsg(e));
-                });
-            }
-        });
-    }
-
-    private void onRadarClicked() {
-        if (!requireConnected()) return;
-        List<String> artists = PlaylistEngine.parseCsvTokens(seedInput.getText().toString());
-        if (artists.isEmpty()) {
-            String top = LibraryQA.topArtist(playlists);
-            if (top != null) {
-                artists = Collections.singletonList(top);
-                seedInput.setText(top);
-            } else {
-                showError("Escribe uno o más artistas para buscar sus estrenos (90 días).");
-                return;
-            }
-        }
-        clearError();
-        hideKeyboard();
-        Models.FilterConfig cfg = new Models.FilterConfig(discoverCount, explicitMode);
-        List<Models.Track> excluded = collectExcludedTracks(null);
-        Set<String> dismSnap = new HashSet<>(dismissedIds);
-        final List<String> finalArtists = artists;
-
-        setBusy(true, "Buscando estrenos de los últimos 90 días…");
-        executor.execute(() -> {
-            try {
-                Models.ProposalBundle bundle = api.findNewReleases(
-                    finalArtists, 90, excluded, dismSnap, blacklist, cfg,
-                    msg -> runOnUiThread(() -> {
-                        if (!isFinishing() && !isDestroyed()) statusLabel.setText(msg);
-                    })
-                );
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    setBusy(false, null);
-                    if (bundle.curation.tracks.isEmpty()) {
-                        refreshAllState();
-                        showError("Sin lanzamientos en los últimos 90 días para: " + String.join(", ", finalArtists));
-                    } else {
-                        loadBundleIntoMyList(bundle, "Estrenos 90d — " + String.join(", ", finalArtists), "Estrenos 90d");
-                    }
-                });
-            } catch (Exception e) {
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    setBusy(false, null);
-                    refreshAllState();
-                    showError("Error en Estrenos 90d: " + safeMsg(e));
-                });
-            }
-        });
-    }
-
-    private void onCombineClicked() {
-        if (selectedCombineIds.isEmpty()) {
-            showError("Marca al menos una playlist para combinar.");
-            return;
-        }
-        clearError();
-        hideKeyboard();
-        List<List<Models.Track>> groups = new ArrayList<>();
-        List<String> names = new ArrayList<>();
-        for (String id : selectedCombineIds) {
-            Models.Playlist pl = findPlaylistByIdOrName(id, null);
-            if (pl != null && !pl.tracks.isEmpty()) {
-                groups.add(pl.tracks);
-                names.add(pl.name);
-            }
-        }
-        if (groups.isEmpty()) {
-            showError("Las playlists seleccionadas no tienen canciones leídas. Usa ☰ → Leer playlists.");
-            return;
-        }
-
-        List<Models.Track> excluded = collectExcludedTracks(selectedCombineIds);
-        List<Models.Track> candidates;
-        if ("intersection".equals(combineOp)) {
-            candidates = PlaylistEngine.setIntersection(groups);
-        } else if ("difference".equals(combineOp)) {
-            List<List<Models.Track>> sub = new ArrayList<>();
-            for (int i = 1; i < groups.size(); i++) sub.add(groups.get(i));
-            if (!excluded.isEmpty()) sub.add(excluded);
-            candidates = PlaylistEngine.setDifference(groups.get(0), sub);
-            excluded = Collections.emptyList();
-        } else {
-            candidates = PlaylistEngine.setUnion(groups);
-        }
-
-        if (combineShuffleChk.isChecked()) {
-            Collections.shuffle(candidates);
-        } else if (combineInterleaveChk.isChecked()) {
-            candidates = PlaylistEngine.smartInterleave(candidates);
-        }
-
-        combineMaxCount = readTargetCount(combineMaxInput, 100);
-        Models.FilterConfig cfg = new Models.FilterConfig(combineMaxCount, explicitMode);
-        Models.ProposalBundle bundle = PlaylistEngine.curateWithReserve(
-            candidates, excluded, dismissedIds, blacklist, cfg
-        );
-        String suggested = names.size() == 1 ? (names.get(0) + " (Mix)") : ("Mix — " + names.get(0) + " + " + (names.size() - 1));
-        loadBundleIntoMyList(bundle, suggested, "Combinación");
-    }
-
-    private void onResolvePastedClicked() {
-        if (!requireConnected()) return;
-        String raw = pasteEditor.getText().toString().trim();
-        if (raw.isEmpty()) {
-            showError("Pega al menos una línea con nombre de canción o artista.");
-            return;
-        }
-        clearError();
-        hideKeyboard();
-        setBusy(true, "Buscando canciones en Spotify…");
-        executor.execute(() -> {
-            try {
-                Models.ResolveResult res = api.resolveFreeform(raw, msg ->
-                    runOnUiThread(() -> {
-                        if (!isFinishing() && !isDestroyed()) statusLabel.setText(msg);
-                    })
-                );
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    setBusy(false, null);
-                    previewTracks = new ArrayList<>(res.matched);
-                    reserveTracks = new ArrayList<>();
-                    lastExportName = "Ode — Setlist";
-                    exportNameInput.setText(lastExportName);
-                    String sub = res.matched.size() + " encontradas"
-                        + (res.unmatched.isEmpty() ? "" : (" · " + res.unmatched.size() + " sin coincidencia"));
-                    refreshMyListUi(sub);
-                    refreshAllState();
-                    selectTab(TAB_MYLIST);
-                    if (!res.unmatched.isEmpty()) {
-                        showError("Sin coincidencia (" + res.unmatched.size() + "): "
-                            + String.join(", ", res.unmatched.subList(0, Math.min(5, res.unmatched.size()))));
-                    }
-                });
-            } catch (Exception e) {
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    setBusy(false, null);
-                    refreshAllState();
-                    showError("Error buscando lista: " + safeMsg(e));
-                });
-            }
-        });
-    }
-
-    private void loadBundleIntoMyList(Models.ProposalBundle bundle, String suggestedName, String label) {
-        previewTracks = new ArrayList<>(bundle.curation.tracks);
-        reserveTracks = new ArrayList<>(bundle.reserveTracks);
-        lastExportName = suggestedName;
-        exportNameInput.setText(suggestedName);
-        Models.CurationResult c = bundle.curation;
-        String sub = c.tracks.size() + " canciones · "
-            + c.removedDuplicates + " dups · "
-            + c.removedExcluded + " excluidas · "
-            + reserveTracks.size() + " reserva";
-        refreshMyListUi(sub);
-        refreshAllState();
-        selectTab(TAB_MYLIST);
-        toast(label + ": " + c.tracks.size() + " canciones listas");
-    }
-
-    private void onExportClicked() {
-        if (!requireConnected()) return;
-        if (previewTracks.isEmpty()) {
-            showError("No hay canciones en Mi Lista para guardar.");
-            return;
-        }
-        if (!"create".equals(exportMode) && targetPlaylistId.isEmpty()) {
-            showTargetPlaylistPicker();
-            return;
-        }
-        clearError();
-        hideKeyboard();
-        final List<Models.Track> snap = new ArrayList<>(previewTracks);
-        final String mode = exportMode;
-        final String plName = exportNameInput.getText().toString().trim();
-        final String tgtId = targetPlaylistId;
-        final String tgtName = targetPlaylistName;
-        final boolean dryRun = dryRunChk.isChecked();
-
-        setBusy(true, dryRun ? "Simulando exportación…" : "Guardando en Spotify…");
-        executor.execute(() -> {
-            try {
-                Models.ExportReport rep = api.exportTracks(snap, mode, plName, tgtId, tgtName, dryRun, msg ->
-                    runOnUiThread(() -> {
-                        if (!isFinishing() && !isDestroyed()) statusLabel.setText(msg);
-                    })
-                );
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    setBusy(false, null);
-                    refreshAllState();
-                    String prefix = rep.dryRun ? "[SIMULACIÓN] " : "";
-                    String msg = prefix + "\"" + rep.playlistName + "\": +" + rep.addedCount + " agregadas";
-                    if (rep.skippedCount > 0) msg += " · " + rep.skippedCount + " ya estaban";
-                    if (rep.removedCount > 0) msg += " · -" + rep.removedCount + " quitadas";
-                    new AlertDialog.Builder(this, dialogThemeId())
-                        .setTitle(rep.dryRun ? "Resultado de simulación" : "Guardado en Spotify")
-                        .setMessage(msg)
-                        .setPositiveButton("OK", null)
-                        .show();
-                });
-            } catch (Exception e) {
-                runOnUiThread(() -> {
-                    if (isFinishing() || isDestroyed()) return;
-                    setBusy(false, null);
-                    refreshAllState();
-                    showError("Error guardando en Spotify: " + safeMsg(e));
-                });
-            }
-        });
     }
 
     private void showTrackActionDialog(int pos) {
         Models.Track t = previewTracks.get(pos);
         List<String> opts = new ArrayList<>();
         opts.add("▶ Abrir en Spotify");
-        if (!reserveTracks.isEmpty()) opts.add("🔄 Reemplazar con otra (" + reserveTracks.size() + " en reserva)");
-        opts.add("✕ Quitar de Mi Lista");
-        opts.add("🚫 Nunca más esta canción (Lista Negra)");
-        if (!t.artists.isEmpty()) opts.add("🚫 Nunca más " + t.artists.get(0) + " (Lista Negra)");
-        opts.add("📋 Copiar título y artista");
+        if (!reserveTracks.isEmpty()) opts.add("🔄 Cambiar por otra canción");
+        opts.add("✕ Quitar de la lista");
+        opts.add("🚫 Nunca más esta canción");
+        if (!t.artists.isEmpty()) opts.add("🚫 Nunca más " + t.artists.get(0));
+        opts.add("📋 Copiar nombre");
 
         new AlertDialog.Builder(this, dialogThemeId())
-            .setTitle(t.name + " — " + t.artistsDisplay())
+            .setTitle(t.name)
             .setItems(opts.toArray(new String[0]), (d, which) -> {
                 String picked = opts.get(which);
-                if (picked.startsWith("▶")) {
-                    openTrackInSpotify(t);
-                } else if (picked.startsWith("🔄")) {
+                if (picked.startsWith("▶")) openTrackInSpotify(t);
+                else if (picked.startsWith("🔄")) {
                     dismissedIds.add(t.id);
                     Models.Track rep = reserveTracks.remove(0);
                     previewTracks.set(pos, rep);
-                    refreshMyListUi("Reemplazada por " + rep.name + " (" + reserveTracks.size() + " reserva)");
+                    refreshMyListUi("Cambiada por " + rep.name);
                 } else if (picked.startsWith("✕")) {
                     dismissedIds.add(t.id);
                     previewTracks.remove(pos);
@@ -1718,7 +1792,7 @@ public final class MainActivity extends Activity {
                 } else if (picked.contains("esta canción")) {
                     blacklist.addTrack(t.id);
                     previewTracks.remove(pos);
-                    refreshMyListUi("Bloqueada en Lista Negra.");
+                    refreshMyListUi("Bloqueada para siempre.");
                     refreshAllState();
                 } else if (picked.startsWith("🚫 Nunca más ")) {
                     String artist = t.artists.get(0);
@@ -1739,7 +1813,7 @@ public final class MainActivity extends Activity {
             if (!"__liked__".equals(pl.id) && !pl.restricted) writable.add(pl);
         }
         if (writable.isEmpty()) {
-            showError("No hay playlists propias cargadas. Usa ☰ → Leer playlists primero.");
+            showError("No hay playlists propias cargadas. Ve a Ajustes → Actualizar biblioteca.");
             return;
         }
         String[] names = new String[writable.size()];
@@ -1758,67 +1832,6 @@ public final class MainActivity extends Activity {
             .show();
     }
 
-    // ── Library Q&A Handlers ─────────────────────────────────────────────────
-
-    private void showPlaylistsOverview() {
-        queryInput.setText("");
-        applyLibraryResult(LibraryQA.listPlaylistsResult(playlists));
-    }
-
-    private void runLibraryQuery(String text) {
-        clearError();
-        queryInput.setText(text);
-        applyLibraryResult(LibraryQA.answer(text, playlists));
-    }
-
-    private void applyLibraryResult(Models.QueryResult res) {
-        lastLibraryResult = res;
-        summaryLabel.setText(res.summary);
-        sendToMyListBtn.setVisibility(!res.matches.isEmpty() ? View.VISIBLE : View.GONE);
-        copyBtn.setVisibility((!res.matches.isEmpty() || !res.artists.isEmpty() || !res.playlists.isEmpty())
-            ? View.VISIBLE : View.GONE);
-        libraryAdapter.setResult(res);
-        libraryList.setSelection(0);
-        updateLibraryEmptyState();
-    }
-
-    private void sendLibraryMatchesToMyList() {
-        if (lastLibraryResult == null || lastLibraryResult.matches.isEmpty()) return;
-        List<Models.Track> tracks = new ArrayList<>(lastLibraryResult.matches.size());
-        for (Models.TrackMatch m : lastLibraryResult.matches) tracks.add(m.track);
-        previewTracks = tracks;
-        reserveTracks = new ArrayList<>();
-        String subj = LibraryQA.extractSubject(queryInput.getText().toString());
-        lastExportName = subj.isEmpty() ? "Ode — Biblioteca" : ("Ode — " + subj);
-        exportNameInput.setText(lastExportName);
-        refreshMyListUi(tracks.size() + " canciones desde Biblioteca");
-        refreshAllState();
-        selectTab(TAB_MYLIST);
-    }
-
-    private void onLibraryRowClicked(int position) {
-        if (lastLibraryResult == null) return;
-        if (!lastLibraryResult.playlists.isEmpty() && position < lastLibraryResult.playlists.size()) {
-            Models.PlaylistCount pc = lastLibraryResult.playlists.get(position);
-            Models.Playlist found = findPlaylistByIdOrName(pc.id, pc.name);
-            if (found != null) {
-                queryInput.setText("");
-                applyLibraryResult(LibraryQA.tracksForPlaylist(found));
-            }
-            return;
-        }
-        if (!lastLibraryResult.artists.isEmpty() && position < lastLibraryResult.artists.size()) {
-            Models.ArtistCount ac = lastLibraryResult.artists.get(position);
-            runLibraryQuery("Canciones de " + ac.artist);
-            return;
-        }
-        if (!lastLibraryResult.matches.isEmpty() && position < lastLibraryResult.matches.size()) {
-            openTrackInSpotify(lastLibraryResult.matches.get(position).track);
-        }
-    }
-
-    // ── Dialogs: Filters, Blacklist, Connect, OTA Updates ────────────────────
-
     private void showFiltersDialog() {
         LinearLayout box = new LinearLayout(this);
         box.setOrientation(LinearLayout.VERTICAL);
@@ -1828,7 +1841,6 @@ public final class MainActivity extends Activity {
         expLbl.setText("Contenido explícito:");
         expLbl.setTextColor(theme.text);
         expLbl.setTypeface(Typeface.DEFAULT_BOLD);
-        expLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         box.addView(expLbl);
 
         LinearLayout expRow = new LinearLayout(this);
@@ -1842,85 +1854,67 @@ public final class MainActivity extends Activity {
         Button eAny = makePillButton("Indistinto", false);
         Button eNo = makePillButton("Sin explícitas", false);
         Button eOnly = makePillButton("Solo explícitas", false);
-        Runnable refreshExpBtns = () -> {
+        Runnable refreshBtns = () -> {
             stylePillButton(eAny, chosenMode[0] == Models.ExplicitMode.ANY);
             stylePillButton(eNo, chosenMode[0] == Models.ExplicitMode.EXCLUDE);
             stylePillButton(eOnly, chosenMode[0] == Models.ExplicitMode.ALLOW_ONLY);
         };
-        refreshExpBtns.run();
-        eAny.setOnClickListener(v -> { chosenMode[0] = Models.ExplicitMode.ANY; refreshExpBtns.run(); });
-        eNo.setOnClickListener(v -> { chosenMode[0] = Models.ExplicitMode.EXCLUDE; refreshExpBtns.run(); });
-        eOnly.setOnClickListener(v -> { chosenMode[0] = Models.ExplicitMode.ALLOW_ONLY; refreshExpBtns.run(); });
+        refreshBtns.run();
+        eAny.setOnClickListener(v -> { chosenMode[0] = Models.ExplicitMode.ANY; refreshBtns.run(); });
+        eNo.setOnClickListener(v -> { chosenMode[0] = Models.ExplicitMode.EXCLUDE; refreshBtns.run(); });
+        eOnly.setOnClickListener(v -> { chosenMode[0] = Models.ExplicitMode.ALLOW_ONLY; refreshBtns.run(); });
 
-        LinearLayout.LayoutParams ep1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        ep1.setMarginEnd(dp(4));
-        expRow.addView(eAny, ep1);
-        LinearLayout.LayoutParams ep2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
-        ep2.setMarginEnd(dp(4));
-        expRow.addView(eNo, ep2);
+        LinearLayout.LayoutParams p1 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        p1.setMarginEnd(dp(4));
+        expRow.addView(eAny, p1);
+        LinearLayout.LayoutParams p2 = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        p2.setMarginEnd(dp(4));
+        expRow.addView(eNo, p2);
         expRow.addView(eOnly, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
         box.addView(expRow, expLp);
 
         TextView exLbl = new TextView(this);
-        exLbl.setText("Evitar canciones de estas playlists (" + excludedPlaylistIds.size() + "):");
+        exLbl.setText("No repetir canciones de estas playlists:");
         exLbl.setTextColor(theme.text);
         exLbl.setTypeface(Typeface.DEFAULT_BOLD);
-        exLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         box.addView(exLbl);
 
         final Set<String> tempExcl = new HashSet<>(excludedPlaylistIds);
         ScrollView plScroll = new ScrollView(this);
         LinearLayout plBox = new LinearLayout(this);
         plBox.setOrientation(LinearLayout.VERTICAL);
-        if (playlists.isEmpty()) {
-            TextView none = new TextView(this);
-            none.setText("Lee tus playlists primero para poder excluirlas.");
-            none.setTextColor(theme.muted);
-            none.setPadding(0, dp(8), 0, dp(8));
-            plBox.addView(none);
-        } else {
-            for (Models.Playlist pl : playlists) {
-                if (pl.tracks.isEmpty()) continue;
-                CheckBox cb = new CheckBox(this);
-                cb.setText(pl.name + " (" + pl.tracks.size() + ")");
-                cb.setTextColor(theme.text);
-                cb.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-                cb.setChecked(tempExcl.contains(pl.id));
-                cb.setOnCheckedChangeListener((buttonView, isChecked) -> {
-                    if (isChecked) tempExcl.add(pl.id);
-                    else tempExcl.remove(pl.id);
-                });
-                plBox.addView(cb);
-            }
+        for (Models.Playlist pl : playlists) {
+            if (pl.tracks.isEmpty()) continue;
+            CheckBox cb = new CheckBox(this);
+            cb.setText(pl.name + " (" + pl.tracks.size() + ")");
+            cb.setTextColor(theme.text);
+            cb.setChecked(tempExcl.contains(pl.id));
+            cb.setOnCheckedChangeListener((bv, isChecked) -> {
+                if (isChecked) tempExcl.add(pl.id);
+                else tempExcl.remove(pl.id);
+            });
+            plBox.addView(cb);
         }
         plScroll.addView(plBox);
         LinearLayout.LayoutParams scLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, dp(210));
+            ViewGroup.LayoutParams.MATCH_PARENT, dp(200));
         scLp.topMargin = dp(6);
         box.addView(plScroll, scLp);
 
-        Button blBtn = makeChip("Lista Negra (" + blacklist.totalCount() + ")");
-        blBtn.setOnClickListener(v -> showBlacklistDialog());
-        LinearLayout.LayoutParams blLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        blLp.topMargin = dp(10);
-        box.addView(blBtn, blLp);
-
         new AlertDialog.Builder(this, dialogThemeId())
-            .setTitle("Exclusiones y Filtros")
+            .setTitle("Filtros y exclusiones")
             .setView(box)
             .setPositiveButton("Guardar", (d, w) -> {
                 excludedPlaylistIds.clear();
                 excludedPlaylistIds.addAll(tempExcl);
                 explicitMode = chosenMode[0];
                 refreshAllState();
-                toast("Filtros guardados (" + excludedPlaylistIds.size() + " excluidas)");
+                toast("Filtros guardados");
             })
             .setNeutralButton("Limpiar", (d, w) -> {
                 excludedPlaylistIds.clear();
                 explicitMode = Models.ExplicitMode.ANY;
                 refreshAllState();
-                toast("Filtros limpiados");
             })
             .setNegativeButton("Cancelar", null)
             .show();
@@ -1931,8 +1925,7 @@ public final class MainActivity extends Activity {
         List<String> artists = blacklist.getArtists();
         List<String> tracks = blacklist.getTrackIds();
         for (String a : artists) items.add("Artista: " + a);
-        for (String t : tracks) items.add("Track ID: " + t);
-
+        for (String t : tracks) items.add("Canción: " + t);
         if (items.isEmpty()) {
             toast("Tu Lista Negra está vacía.");
             return;
@@ -1943,12 +1936,11 @@ public final class MainActivity extends Activity {
                 if (which < artists.size()) blacklist.removeArtist(artists.get(which));
                 else blacklist.removeTrack(tracks.get(which - artists.size()));
                 refreshAllState();
-                toast("Quitado de la Lista Negra");
+                toast("Quitado");
             })
-            .setNeutralButton("Vaciar todo", (d, w) -> {
+            .setNeutralButton("Vaciar", (d, w) -> {
                 blacklist.clear();
                 refreshAllState();
-                toast("Lista Negra vaciada");
             })
             .setNegativeButton("Cerrar", null)
             .show();
@@ -1960,50 +1952,32 @@ public final class MainActivity extends Activity {
         box.setPadding(dp(20), dp(14), dp(20), dp(8));
 
         TextView info = new TextView(this);
-        info.setText(
-            "1. En Spotify Developer Dashboard agrega este Redirect URI exacto:\n"
-            + SpotifyApi.REDIRECT_URI
-            + "\n\n2. En 'User Management' agrega tu correo de Spotify."
-            + "\n\n3. Pega tu Client ID aquí:"
-        );
+        info.setText("Pega tu Spotify Client ID y autoriza tu cuenta (Redirect URI: " + SpotifyApi.REDIRECT_URI + "):");
         info.setTextColor(theme.text);
         info.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
         box.addView(info);
 
         Button copyUriBtn = makeChip("Copiar Redirect URI");
         copyUriBtn.setOnClickListener(v -> copyText(SpotifyApi.REDIRECT_URI));
-        LinearLayout.LayoutParams copyUriLp = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams cuLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        copyUriLp.topMargin = dp(8);
-        copyUriLp.bottomMargin = dp(10);
-        box.addView(copyUriBtn, copyUriLp);
+        cuLp.topMargin = dp(8);
+        cuLp.bottomMargin = dp(10);
+        box.addView(copyUriBtn, cuLp);
 
         EditText clientInput = makePillInput("Spotify Client ID");
         clientInput.setText(api.getClientId());
         box.addView(clientInput, new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
-        Button manualCallbackBtn = makeChip("¿No regresó del navegador? Pegar enlace");
-        manualCallbackBtn.setOnClickListener(v -> {
-            api.setClientId(clientInput.getText().toString());
-            showManualCallbackDialog();
-        });
-        LinearLayout.LayoutParams manualLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        manualLp.topMargin = dp(10);
-        box.addView(manualCallbackBtn, manualLp);
-
         AlertDialog.Builder b = new AlertDialog.Builder(this, dialogThemeId())
             .setTitle("Cuenta Spotify")
             .setView(box)
-            .setPositiveButton("Autorizar en navegador", (d, w) -> {
+            .setPositiveButton("Conectar", (d, w) -> {
                 api.setClientId(clientInput.getText().toString());
                 clearError();
                 try {
-                    String url = api.buildAuthUrl();
-                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(url)));
-                } catch (ActivityNotFoundException e) {
-                    showError("No se encontró un navegador instalado para abrir Spotify.");
+                    startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(api.buildAuthUrl())));
                 } catch (Exception e) {
                     showError(safeMsg(e));
                 }
@@ -2021,22 +1995,7 @@ public final class MainActivity extends Activity {
         b.show();
     }
 
-    private void showManualCallbackDialog() {
-        EditText input = makePillInput("odeplaylists://callback?code=...");
-        new AlertDialog.Builder(this, dialogThemeId())
-            .setTitle("Pegar retorno de Spotify")
-            .setView(wrapDialogView(input))
-            .setPositiveButton("Conectar", (d, w) -> {
-                String raw = input.getText().toString().trim();
-                if (raw.isEmpty()) return;
-                if (raw.contains("://") && raw.contains("code=")) processCallbackUri(Uri.parse(raw));
-                else completeAuthExchange(raw, null);
-            })
-            .setNegativeButton("Cancelar", null)
-            .show();
-    }
-
-    // ── Auto-Updater (OTA) ───────────────────────────────────────────────────
+    // ── Zero-Config Automatic OTA Updates ────────────────────────────────────
 
     private void requestNotificationPermissionIfNeeded() {
         if (Build.VERSION.SDK_INT >= 33) {
@@ -2053,85 +2012,25 @@ public final class MainActivity extends Activity {
             String ver = availableUpdate.versionName.isEmpty()
                 ? ("#" + availableUpdate.versionCode)
                 : ("v" + availableUpdate.versionName);
-            updateBannerText.setText("⬇ Nueva versión " + ver + " disponible");
+            updateBannerText.setText("⬇ Nueva versión " + ver + " lista");
         }
-    }
-
-    private void showUpdateDialog() {
-        LinearLayout box = new LinearLayout(this);
-        box.setOrientation(LinearLayout.VERTICAL);
-        box.setPadding(dp(20), dp(14), dp(20), dp(8));
-
-        TextView currentTv = new TextView(this);
-        currentTv.setText("Versión instalada: v" + updater.getInstalledVersionName()
-            + " (código " + updater.getInstalledVersionCode() + ")");
-        currentTv.setTextColor(theme.muted);
-        currentTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
-        box.addView(currentTv);
-
-        if (availableUpdate != null && availableUpdate.updateAvailable) {
-            TextView newTv = new TextView(this);
-            String ver = availableUpdate.versionName.isEmpty()
-                ? ("código " + availableUpdate.versionCode)
-                : ("v" + availableUpdate.versionName);
-            String notes = availableUpdate.notes.isEmpty() ? "" : ("\n" + availableUpdate.notes);
-            newTv.setText("✨ Disponible: " + ver + notes);
-            newTv.setTextColor(theme.accent);
-            newTv.setTypeface(Typeface.DEFAULT_BOLD);
-            newTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-            LinearLayout.LayoutParams nLp = new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-            nLp.topMargin = dp(8);
-            box.addView(newTv, nLp);
+        if (settingsUpdateBadge != null) {
+            if (hasUpdate) {
+                settingsUpdateBadge.setText("ACTUALIZAR");
+                settingsUpdateBadge.setBackground(pillSolid(theme.accent, 10));
+                settingsUpdateBadge.setTextColor(theme.accentFg);
+            } else {
+                settingsUpdateBadge.setText("v" + updater.getInstalledVersionName() + " · Al día");
+                settingsUpdateBadge.setBackground(pillOutlined(theme.inputBg, theme.border, 10, 1.0f));
+                settingsUpdateBadge.setTextColor(theme.muted);
+            }
         }
-
-        TextView repoLbl = new TextView(this);
-        repoLbl.setText("Repositorio GitHub (usuario/repo) o URL de version.json:");
-        repoLbl.setTextColor(theme.text);
-        repoLbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13);
-        LinearLayout.LayoutParams rLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rLp.topMargin = dp(12);
-        box.addView(repoLbl, rLp);
-
-        EditText repoInput = makePillInput("Ej: AlejandroG-code/ode-playlists");
-        repoInput.setText(updater.getUpdateSource());
-        LinearLayout.LayoutParams riLp = new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        riLp.topMargin = dp(6);
-        box.addView(repoInput, riLp);
-
-        AlertDialog.Builder b = new AlertDialog.Builder(this, dialogThemeId())
-            .setTitle("Actualizaciones (OTA)")
-            .setView(box)
-            .setNegativeButton("Cerrar", null);
-
-        if (availableUpdate != null && availableUpdate.updateAvailable) {
-            final AppUpdater.ReleaseInfo rel = availableUpdate;
-            b.setPositiveButton("⬇ Descargar e instalar", (d, w) -> {
-                updater.setUpdateSource(repoInput.getText().toString());
-                downloadAndInstallUpdate(rel);
-            });
-            b.setNeutralButton("Buscar de nuevo", (d, w) -> {
-                updater.setUpdateSource(repoInput.getText().toString());
-                requestNotificationPermissionIfNeeded();
-                checkUpdatesAsync(false);
-            });
-        } else {
-            b.setPositiveButton("Guardar y buscar", (d, w) -> {
-                updater.setUpdateSource(repoInput.getText().toString());
-                requestNotificationPermissionIfNeeded();
-                if (!updater.getUpdateSource().isEmpty()) checkUpdatesAsync(false);
-                else toast("Actualizaciones automáticas desactivadas.");
-            });
-        }
-        b.show();
     }
 
     private void checkUpdatesAsync(boolean silent) {
         if (!silent) {
             clearError();
-            setBusy(true, "Buscando actualizaciones…");
+            setBusy(true, "Buscando actualización…");
         }
         executor.execute(() -> {
             try {
@@ -2141,10 +2040,18 @@ public final class MainActivity extends Activity {
                     if (!silent) setBusy(false, null);
                     availableUpdate = info;
                     updateBannerState();
-                    refreshAllState();
                     if (info != null && info.updateAvailable) {
                         updater.maybeNotifyNewVersion(info);
-                        if (!silent) showUpdateDialog();
+                        if (!silent) {
+                            String ver = "v" + info.versionName;
+                            String body = info.notes.isEmpty() ? "Lista para descargar e instalar." : info.notes;
+                            new AlertDialog.Builder(this, dialogThemeId())
+                                .setTitle("Nueva versión " + ver)
+                                .setMessage(body)
+                                .setPositiveButton("Actualizar ahora", (d, w) -> downloadAndInstallUpdate(info))
+                                .setNegativeButton("Después", null)
+                                .show();
+                        }
                     } else if (!silent) {
                         toast("Ya tienes la última versión (v" + updater.getInstalledVersionName() + ").");
                     }
@@ -2155,7 +2062,7 @@ public final class MainActivity extends Activity {
                     if (!silent) {
                         setBusy(false, null);
                         refreshAllState();
-                        showError("Error buscando actualización: " + safeMsg(e));
+                        showError("No se pudo revisar actualizaciones: " + safeMsg(e));
                     }
                 });
             }
@@ -2170,7 +2077,7 @@ public final class MainActivity extends Activity {
                 updater.downloadApk(info.apkUrl, (pct, done, total) ->
                     runOnUiThread(() -> {
                         if (!isFinishing() && !isDestroyed()) {
-                            statusLabel.setText("Descargando actualización: " + pct + "%…");
+                            headerSub.setText("Descargando actualización: " + pct + "%…");
                         }
                     })
                 );
@@ -2182,7 +2089,7 @@ public final class MainActivity extends Activity {
                         pendingInstallAfterPermission = true;
                         new AlertDialog.Builder(this, dialogThemeId())
                             .setTitle("Permiso para actualizar")
-                            .setMessage("Activa \"Permitir desde esta fuente\" para Ode Playlists. Al volver se instalará automáticamente.")
+                            .setMessage("Activa \"Permitir desde esta fuente\" y al regresar se actualizará automáticamente.")
                             .setPositiveButton("Abrir ajustes", (d, w) -> {
                                 Intent i = new Intent(Settings.ACTION_MANAGE_UNKNOWN_APP_SOURCES,
                                     Uri.parse("package:" + getPackageName()));
@@ -2210,13 +2117,13 @@ public final class MainActivity extends Activity {
     private void syncPlaylists() {
         if (!requireConnected()) return;
         clearError();
-        setBusy(true, "Leyendo tu biblioteca de Spotify…");
+        setBusy(true, "Leyendo tus playlists de Spotify…");
         executor.execute(() -> {
             try {
                 Models.SyncResult sync = api.fetchAllPlaylists((cur, total, name) ->
                     runOnUiThread(() -> {
                         if (isFinishing() || isDestroyed()) return;
-                        statusLabel.setText(total > 0 ? ("Leyendo " + cur + "/" + total + ": " + name) : ("Leyendo " + name));
+                        headerSub.setText(total > 0 ? ("Leyendo " + cur + "/" + total + ": " + name) : ("Leyendo " + name));
                     })
                 );
                 runOnUiThread(() -> {
@@ -2225,14 +2132,7 @@ public final class MainActivity extends Activity {
                     setBusy(false, null);
                     refreshAllState();
                     showPlaylistsOverview();
-                    int totalTracks = LibraryQA.totalTrackCount(playlists);
-                    if (playlists.isEmpty()) {
-                        showError("Spotify no devolvió ninguna playlist para esta cuenta.");
-                    } else {
-                        String msg = "Listo: " + playlists.size() + " playlists · " + totalTracks + " canciones";
-                        if (sync.restrictedCount > 0) msg += " (" + sync.restrictedCount + " restringidas)";
-                        toast(msg);
-                    }
+                    toast("Listo: " + playlists.size() + " playlists · " + LibraryQA.totalTrackCount(playlists) + " canciones");
                 });
             } catch (Exception e) {
                 runOnUiThread(() -> {
@@ -2253,49 +2153,51 @@ public final class MainActivity extends Activity {
         int trCnt = LibraryQA.totalTrackCount(playlists);
         int artCnt = LibraryQA.uniqueArtistCount(playlists);
 
-        if (api.isConnected() && !user.isEmpty()) {
-            avatarBtn.setText(user.substring(0, 1));
-            avatarBtn.setBackground(circleOutlined(theme.accent, theme.accent, 1.5f));
-            avatarBtn.setTextColor(theme.accentFg);
-        } else {
-            avatarBtn.setText("👤");
-            avatarBtn.setBackground(circleOutlined(theme.card, theme.text, 1.5f));
-            avatarBtn.setTextColor(theme.text);
-        }
+        refreshMoodCardsUi();
+        refreshArtistAvatarsUi();
+        refreshCountPillsUi();
 
-        String conn = api.isConnected() ? (user.isEmpty() ? "Conectado" : user) : "Sin conectar";
-        if (!busy) {
-            statusLabel.setText(conn + "  ·  " + plCnt + " playlists  ·  " + trCnt + " canciones");
+        if (statPlsNum != null) statPlsNum.setText(String.valueOf(plCnt));
+        if (statTracksNum != null) statTracksNum.setText(String.valueOf(trCnt));
+        if (statArtistsNum != null) statArtistsNum.setText(String.valueOf(artCnt));
+        if (barChartView != null) {
+            barChartView.setTheme(theme);
+            barChartView.setPlaylists(playlists);
         }
-
-        int filterBadges = excludedPlaylistIds.size() + blacklist.totalCount()
-            + (explicitMode != Models.ExplicitMode.ANY ? 1 : 0);
-        if (tileFiltersSub != null) {
-            tileFiltersSub.setText(filterBadges == 0 ? "Sin filtros" : (filterBadges + " activos"));
-        }
-        if (barPlsVal != null) barPlsVal.setText(String.valueOf(plCnt));
-        if (barTracksVal != null) barTracksVal.setText(String.valueOf(trCnt));
-        if (barArtistsVal != null) barArtistsVal.setText(String.valueOf(artCnt));
-        if (barFiltersVal != null) barFiltersVal.setText(theme.name);
-
-        if (ringPlsNum != null) ringPlsNum.setText(String.valueOf(plCnt));
-        if (ringTracksNum != null) ringTracksNum.setText(String.valueOf(trCnt));
-        if (ringArtistsNum != null) ringArtistsNum.setText(String.valueOf(artCnt));
 
         String top = LibraryQA.topArtist(playlists);
-        if (chipArtist != null) chipArtist.setText("Canciones de " + (top != null ? top : "Billie Eilish"));
+        if (libChipTopArtist != null) libChipTopArtist.setText(top != null ? top : "Top Artista");
 
-        dockLabels[TAB_MYLIST].setText(previewTracks.isEmpty() ? "LISTA" : ("LISTA (" + previewTracks.size() + ")"));
-        if (combineAdapter != null) combineAdapter.refresh();
-        updateCombineButtonLabel();
+        // Settings rows
+        if (settingsAvatar != null) {
+            settingsAvatar.setText(api.isConnected() && !user.isEmpty() ? initialsOf(user) : "👤");
+            settingsUserName.setText(api.isConnected() && !user.isEmpty() ? user : "Invitado");
+            settingsUserSub.setText(api.isConnected() ? "Conectado a Spotify" : "Toca para conectar Spotify");
+            settingsThemeVal.setText(theme.name + "  ›");
+            settingsSyncVal.setText(plCnt + " playlists  ›");
+            String expLabel = explicitMode == Models.ExplicitMode.EXCLUDE ? "Sin explícitas"
+                : (explicitMode == Models.ExplicitMode.ALLOW_ONLY ? "Solo explícitas" : "Indistinto");
+            settingsExplicitVal.setText(expLabel + "  ›");
+            settingsExcludedVal.setText(excludedPlaylistIds.size() + " activas  ›");
+            settingsBlacklistVal.setText(blacklist.totalCount() + " bloqueadas  ›");
+            settingsAccountVal.setText((api.isConnected() ? "Conectado" : "Conectar") + "  ›");
+        }
+        updateBannerState();
+
+        if (combineAdapter != null) {
+            combineAdapter.refresh();
+            boolean noCombine = combineAdapter.getCount() == 0;
+            combineListView.setVisibility(noCombine ? View.GONE : View.VISIBLE);
+            combineEmptyView.setVisibility(noCombine ? View.VISIBLE : View.GONE);
+        }
+        updateCombineCtaLabel();
         refreshMyListUi(null);
     }
 
     private void refreshMyListUi(String subtitle) {
         if (subtitle != null) lastMyListSub = subtitle;
-        myListTitle.setText("Mi Lista (" + previewTracks.size() + ")");
         myListSub.setText(lastMyListSub);
-        dockLabels[TAB_MYLIST].setText(previewTracks.isEmpty() ? "LISTA" : ("LISTA (" + previewTracks.size() + ")"));
+        dockLabels[TAB_MYLIST].setText(previewTracks.isEmpty() ? "MI LISTA" : ("LISTA (" + previewTracks.size() + ")"));
         myListAdapter.notifyDataSetChanged();
         boolean empty = previewTracks.isEmpty();
         myListView.setVisibility(empty ? View.GONE : View.VISIBLE);
@@ -2307,13 +2209,9 @@ public final class MainActivity extends Activity {
         libraryList.setVisibility(hasRows ? View.VISIBLE : View.GONE);
         libraryEmptyView.setVisibility(hasRows ? View.GONE : View.VISIBLE);
         if (!hasRows) {
-            if (!api.isConnected()) {
-                libraryEmptyView.setText("Toca tu avatar arriba a la izquierda para conectar Spotify.");
-            } else if (playlists.isEmpty()) {
-                libraryEmptyView.setText("Toca ☰ → Leer playlists para cargar tu biblioteca.");
-            } else {
-                libraryEmptyView.setText("Sin resultados.\nToca \"Mis playlists\" para volver.");
-            }
+            if (!api.isConnected()) libraryEmptyView.setText("Conecta Spotify en la pestaña Ajustes.");
+            else if (playlists.isEmpty()) libraryEmptyView.setText("Ve a Ajustes → Actualizar biblioteca.");
+            else libraryEmptyView.setText("Sin resultados.\nToca \"Playlists\" para volver.");
         }
     }
 
@@ -2338,17 +2236,12 @@ public final class MainActivity extends Activity {
     private void openTrackInSpotify(Models.Track track) {
         if (track == null) return;
         if (!track.uri.isEmpty()) {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(track.uri)));
-                return;
-            } catch (ActivityNotFoundException ignored) {}
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(track.uri))); return; }
+            catch (ActivityNotFoundException ignored) {}
         }
         if (!track.id.isEmpty()) {
-            try {
-                startActivity(new Intent(Intent.ACTION_VIEW,
-                    Uri.parse("https://open.spotify.com/track/" + track.id)));
-                return;
-            } catch (ActivityNotFoundException ignored) {}
+            try { startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse("https://open.spotify.com/track/" + track.id))); return; }
+            catch (ActivityNotFoundException ignored) {}
         }
         copyText(track.name + " — " + track.artistsDisplay());
     }
@@ -2371,21 +2264,18 @@ public final class MainActivity extends Activity {
         ClipboardManager cm = (ClipboardManager) getSystemService(Context.CLIPBOARD_SERVICE);
         if (cm != null) {
             cm.setPrimaryClip(ClipData.newPlainText("Ode Playlists", text));
-            toast("Copiado al portapapeles");
+            toast("Copiado");
         }
     }
 
     private void setBusy(boolean isBusy, String msg) {
         this.busy = isBusy;
         progressBar.setVisibility(isBusy ? View.VISIBLE : View.GONE);
-        if (tileGenerate != null) tileGenerate.setEnabled(!isBusy);
-        if (tileDeepCuts != null) tileDeepCuts.setEnabled(!isBusy);
-        if (tileRadar != null) tileRadar.setEnabled(!isBusy);
-        if (tileRandom != null) tileRandom.setEnabled(!isBusy);
-        if (combineGoBtn != null) combineGoBtn.setEnabled(!isBusy);
-        if (resolveBtn != null) resolveBtn.setEnabled(!isBusy);
-        if (exportBtn != null) exportBtn.setEnabled(!isBusy);
-        if (msg != null) statusLabel.setText(msg);
+        if (createCtaBtn != null) createCtaBtn.setEnabled(!isBusy);
+        if (combineCtaBtn != null) combineCtaBtn.setEnabled(!isBusy);
+        if (exportCtaBtn != null) exportCtaBtn.setEnabled(!isBusy);
+        if (msg != null) headerSub.setText(msg);
+        else headerSub.setText(HEADER_SUBS[currentTab]);
     }
 
     private void showError(String msg) {
@@ -2415,7 +2305,17 @@ public final class MainActivity extends Activity {
         Toast.makeText(this, msg, Toast.LENGTH_LONG).show();
     }
 
-    // ── Styled Component Builders (Reference Image 1 Pills & Outlines) ───────
+    // ── Styled Component Builders ────────────────────────────────────────────
+
+    private TextView makeStepLabel(String text) {
+        TextView tv = new TextView(this);
+        tv.setText(text);
+        tv.setTextColor(theme.muted);
+        tv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+        tv.setTypeface(Typeface.DEFAULT_BOLD);
+        tv.setLetterSpacing(0.08f);
+        return tv;
+    }
 
     private LinearLayout wrapDialogView(View child) {
         LinearLayout box = new LinearLayout(this);
@@ -2431,11 +2331,26 @@ public final class MainActivity extends Activity {
         et.setHint(hint);
         et.setHintTextColor(theme.muted);
         et.setTextColor(theme.text);
-        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
+        et.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
         et.setSingleLine(true);
         et.setBackground(pillOutlined(theme.inputBg, theme.border, 16, 1.0f));
         et.setPadding(dp(14), dp(10), dp(14), dp(10));
         return et;
+    }
+
+    private Button makeGiantPillCta(String text) {
+        Button b = new Button(this);
+        b.setText(text);
+        b.setAllCaps(true);
+        b.setLetterSpacing(0.08f);
+        b.setTypeface(Typeface.DEFAULT_BOLD);
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+        b.setTextColor(theme.accentFg);
+        b.setBackground(pillSolid(theme.accent, 24));
+        b.setPadding(dp(20), dp(13), dp(20), dp(13));
+        b.setMinHeight(0);
+        b.setMinimumHeight(dp(48));
+        return b;
     }
 
     private Button makePillButton(String text, boolean solidAccent) {
@@ -2445,8 +2360,8 @@ public final class MainActivity extends Activity {
         b.setSingleLine(true);
         b.setEllipsize(TextUtils.TruncateAt.END);
         b.setTypeface(Typeface.DEFAULT_BOLD);
-        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12.5f);
-        b.setPadding(dp(14), dp(7), dp(14), dp(7));
+        b.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        b.setPadding(dp(10), dp(7), dp(10), dp(7));
         b.setMinHeight(0);
         b.setMinimumHeight(dp(36));
         stylePillButton(b, solidAccent);
@@ -2484,6 +2399,14 @@ public final class MainActivity extends Activity {
         parent.addView(chip, lp);
     }
 
+    private GradientDrawable roundedBottom(int color, int radiusDp) {
+        float r = dp(radiusDp);
+        GradientDrawable gd = new GradientDrawable();
+        gd.setColor(color);
+        gd.setCornerRadii(new float[]{0, 0, 0, 0, r, r, r, r});
+        return gd;
+    }
+
     private GradientDrawable pillSolid(int color, int radiusDp) {
         GradientDrawable gd = new GradientDrawable();
         gd.setColor(color);
@@ -2507,22 +2430,24 @@ public final class MainActivity extends Activity {
         return gd;
     }
 
+    private static int withAlpha(int color, int alpha) {
+        return Color.argb(alpha, Color.red(color), Color.green(color), Color.blue(color));
+    }
+
     private int dp(int v) {
         return Math.round(TypedValue.applyDimension(
             TypedValue.COMPLEX_UNIT_DIP, v, getResources().getDisplayMetrics()));
     }
 
-    // ── Adapters (Reference Image 1 Pill Rows) ───────────────────────────────
+    // ── Clean Adapters (Image 2 & Image 3 Typography) ────────────────────────
 
     private final class CombineAdapter extends BaseAdapter {
         private List<Models.Playlist> visible = new ArrayList<>();
 
         void refresh() {
-            String q = LibraryQA.normalize(combineSearchFilter);
             List<Models.Playlist> next = new ArrayList<>();
             for (Models.Playlist pl : playlists) {
-                if (pl.tracks.isEmpty()) continue;
-                if (q.isEmpty() || LibraryQA.normalize(pl.name).contains(q)) next.add(pl);
+                if (!pl.tracks.isEmpty()) next.add(pl);
             }
             visible = next;
             notifyDataSetChanged();
@@ -2536,72 +2461,62 @@ public final class MainActivity extends Activity {
         public View getView(int pos, View convertView, ViewGroup parent) {
             LinearLayout row;
             TextView title;
-            TextView sub;
-            TextView check;
+            TextView count;
             if (convertView == null) {
                 row = new LinearLayout(MainActivity.this);
                 row.setOrientation(LinearLayout.HORIZONTAL);
                 row.setGravity(Gravity.CENTER_VERTICAL);
-                row.setPadding(dp(16), dp(11), dp(16), dp(11));
+                row.setPadding(dp(16), dp(13), dp(16), dp(13));
 
-                LinearLayout col = new LinearLayout(MainActivity.this);
-                col.setOrientation(LinearLayout.VERTICAL);
                 title = new TextView(MainActivity.this);
                 title.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
                 title.setTypeface(Typeface.DEFAULT_BOLD);
-                col.addView(title);
+                title.setSingleLine(true);
+                title.setEllipsize(TextUtils.TruncateAt.END);
+                row.addView(title, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
-                sub = new TextView(MainActivity.this);
-                sub.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11.5f);
-                col.addView(sub);
-                row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+                count = new TextView(MainActivity.this);
+                count.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+                count.setTypeface(Typeface.DEFAULT_BOLD);
+                count.setPadding(dp(8), 0, 0, 0);
+                row.addView(count);
 
-                check = new TextView(MainActivity.this);
-                check.setTextSize(TypedValue.COMPLEX_UNIT_SP, 17);
-                check.setTypeface(Typeface.DEFAULT_BOLD);
-                row.addView(check);
-
-                row.setTag(new TextView[]{title, sub, check});
+                row.setTag(new TextView[]{title, count});
             } else {
                 row = (LinearLayout) convertView;
                 TextView[] refs = (TextView[]) row.getTag();
                 title = refs[0];
-                sub = refs[1];
-                check = refs[2];
+                count = refs[1];
             }
             Models.Playlist pl = visible.get(pos);
             boolean sel = selectedCombineIds.contains(pl.id);
-            // Solid accent pill when selected, crisp outlined pill when unselected (Reference Image 1 Screen 4!)
             row.setBackground(sel
-                ? pillSolid(theme.accent, 18)
-                : pillOutlined(theme.card, theme.border, 18, 1.1f));
+                ? pillSolid(theme.accent, 16)
+                : pillOutlined(theme.card, theme.border, 16, 1.1f));
             title.setText(pl.name);
             title.setTextColor(sel ? theme.accentFg : theme.text);
-            sub.setText(pl.tracks.size() + (pl.tracks.size() == 1 ? " canción" : " canciones"));
-            sub.setTextColor(sel ? theme.accentFg : theme.muted);
-            check.setText(sel ? "✓" : "");
-            check.setTextColor(sel ? theme.accentFg : theme.muted);
+            count.setText((sel ? "✓  " : "") + pl.tracks.size());
+            count.setTextColor(sel ? theme.accentFg : theme.muted);
             return row;
         }
     }
 
-    private static final class PillRowHolder {
+    private static final class SimpleRowHolder {
         final TextView title;
         final TextView subtitle;
-        final TextView trailing;
-        PillRowHolder(TextView title, TextView subtitle, TextView trailing) {
+        final TextView right;
+        SimpleRowHolder(TextView title, TextView subtitle, TextView right) {
             this.title = title;
             this.subtitle = subtitle;
-            this.trailing = trailing;
+            this.right = right;
         }
     }
 
-    private LinearLayout createPillRowView() {
+    private LinearLayout createHairlineRowView() {
         LinearLayout row = new LinearLayout(this);
         row.setOrientation(LinearLayout.HORIZONTAL);
         row.setGravity(Gravity.CENTER_VERTICAL);
-        row.setBackground(pillOutlined(theme.card, theme.border, 16, 1.1f));
-        row.setPadding(dp(15), dp(10), dp(14), dp(10));
+        row.setPadding(dp(4), dp(12), dp(4), dp(12));
 
         LinearLayout col = new LinearLayout(this);
         col.setOrientation(LinearLayout.VERTICAL);
@@ -2610,23 +2525,26 @@ public final class MainActivity extends Activity {
         t1.setTextColor(theme.text);
         t1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 14);
         t1.setTypeface(Typeface.DEFAULT_BOLD);
+        t1.setSingleLine(true);
+        t1.setEllipsize(TextUtils.TruncateAt.END);
         col.addView(t1);
 
         TextView t2 = new TextView(this);
         t2.setTextColor(theme.muted);
         t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
+        t2.setSingleLine(true);
+        t2.setEllipsize(TextUtils.TruncateAt.END);
         col.addView(t2);
 
         TextView tr = new TextView(this);
-        tr.setTextColor(theme.accent);
+        tr.setTextColor(theme.muted);
         tr.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
         tr.setTypeface(Typeface.DEFAULT_BOLD);
-        tr.setPadding(dp(8), 0, 0, 0);
+        tr.setPadding(dp(10), 0, 0, 0);
 
         row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-        row.addView(tr, new LinearLayout.LayoutParams(
-            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        row.setTag(new PillRowHolder(t1, t2, tr));
+        row.addView(tr);
+        row.setTag(new SimpleRowHolder(t1, t2, tr));
         return row;
     }
 
@@ -2637,54 +2555,47 @@ public final class MainActivity extends Activity {
 
         @Override
         public View getView(int pos, View convertView, ViewGroup parent) {
-            LinearLayout row = (convertView == null) ? createPillRowView() : (LinearLayout) convertView;
-            PillRowHolder h = (PillRowHolder) row.getTag();
+            LinearLayout row = (convertView == null) ? createHairlineRowView() : (LinearLayout) convertView;
+            SimpleRowHolder h = (SimpleRowHolder) row.getTag();
             Models.Track t = previewTracks.get(pos);
-            h.title.setText((pos + 1) + ". " + t.name + (t.explicit ? " [E]" : ""));
-            h.subtitle.setText(t.artistsDisplay() + (t.album.isEmpty() ? "" : " · " + t.album));
-            h.trailing.setText(t.durationDisplay() + " ›");
+            h.title.setText(t.name + (t.explicit ? " [E]" : ""));
+            h.subtitle.setText(t.artistsDisplay());
+            h.subtitle.setVisibility(View.VISIBLE);
+            h.right.setText(t.durationDisplay() + "  ›");
             return row;
         }
     }
 
-    private static final class RowItem {
+    private static final class LibRow {
         final String title;
-        final String subtitle;
-        final String trailing;
-        final boolean accentHighlight;
-        RowItem(String title, String subtitle, String trailing, boolean accentHighlight) {
+        final String sub;
+        final String right;
+        LibRow(String title, String sub, String right) {
             this.title = title;
-            this.subtitle = subtitle;
-            this.trailing = trailing;
-            this.accentHighlight = accentHighlight;
+            this.sub = sub;
+            this.right = right;
         }
     }
 
     private final class LibraryAdapter extends BaseAdapter {
-        private List<RowItem> rows = Collections.emptyList();
+        private List<LibRow> rows = Collections.emptyList();
 
         void setResult(Models.QueryResult res) {
-            List<RowItem> next = new ArrayList<>();
+            List<LibRow> next = new ArrayList<>();
             if (!res.matches.isEmpty()) {
                 for (Models.TrackMatch m : res.matches) {
-                    String sub = m.track.artistsDisplay() + " · " + String.join(", ", m.playlists);
-                    next.add(new RowItem(m.track.name, sub, m.track.durationDisplay(), false));
+                    next.add(new LibRow(m.track.name, m.track.artistsDisplay(), m.track.durationDisplay()));
                 }
             } else if (!res.artists.isEmpty()) {
-                for (int i = 0; i < res.artists.size(); i++) {
-                    Models.ArtistCount a = res.artists.get(i);
-                    String sub = a.trackCount + (a.trackCount == 1 ? " canción" : " canciones");
-                    next.add(new RowItem(a.artist, sub, "→", i == 0));
+                for (Models.ArtistCount a : res.artists) {
+                    next.add(new LibRow(a.artist, "", a.trackCount + " canciones ›"));
                 }
             } else if (!res.playlists.isEmpty()) {
-                for (int i = 0; i < res.playlists.size(); i++) {
-                    Models.PlaylistCount p = res.playlists.get(i);
-                    if (p.restricted && p.trackCount == 0) {
-                        next.add(new RowItem(p.name, "Restringida por Spotify", "!", false));
-                    } else {
-                        String sub = p.trackCount + (p.trackCount == 1 ? " canción" : " canciones");
-                        next.add(new RowItem(p.name, sub, "→", i == 0));
-                    }
+                for (Models.PlaylistCount p : res.playlists) {
+                    String right = (p.restricted && p.trackCount == 0)
+                        ? "Restringida"
+                        : (p.trackCount + " canciones ›");
+                    next.add(new LibRow(p.name, "", right));
                 }
             }
             rows = next;
@@ -2692,28 +2603,22 @@ public final class MainActivity extends Activity {
         }
 
         @Override public int getCount() { return rows.size(); }
-        @Override public Object getItem(int position) { return rows.get(position); }
-        @Override public long getItemId(int position) { return position; }
+        @Override public Object getItem(int pos) { return rows.get(pos); }
+        @Override public long getItemId(int pos) { return pos; }
 
         @Override
-        public View getView(int position, View convertView, ViewGroup parent) {
-            LinearLayout row = (convertView == null) ? createPillRowView() : (LinearLayout) convertView;
-            PillRowHolder h = (PillRowHolder) row.getTag();
-            RowItem item = rows.get(position);
-            if (item.accentHighlight) {
-                row.setBackground(pillSolid(theme.accent, 16));
-                h.title.setTextColor(theme.accentFg);
-                h.subtitle.setTextColor(theme.accentFg);
-                h.trailing.setTextColor(theme.accentFg);
-            } else {
-                row.setBackground(pillOutlined(theme.card, theme.border, 16, 1.1f));
-                h.title.setTextColor(theme.text);
-                h.subtitle.setTextColor(theme.muted);
-                h.trailing.setTextColor(theme.accent);
-            }
+        public View getView(int pos, View convertView, ViewGroup parent) {
+            LinearLayout row = (convertView == null) ? createHairlineRowView() : (LinearLayout) convertView;
+            SimpleRowHolder h = (SimpleRowHolder) row.getTag();
+            LibRow item = rows.get(pos);
             h.title.setText(item.title);
-            h.subtitle.setText(item.subtitle);
-            h.trailing.setText(item.trailing);
+            if (item.sub == null || item.sub.isEmpty()) {
+                h.subtitle.setVisibility(View.GONE);
+            } else {
+                h.subtitle.setText(item.sub);
+                h.subtitle.setVisibility(View.VISIBLE);
+            }
+            h.right.setText(item.right);
             return row;
         }
     }

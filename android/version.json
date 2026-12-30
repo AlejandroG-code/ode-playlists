@@ -1,6 +1,6 @@
 {
-  "versionCode": 7,
-  "versionName": "1.4.1",
+  "versionCode": 8,
+  "versionName": "1.5.0",
   "apkUrl": "https://raw.githubusercontent.com/AlejandroG-code/ode-playlists/main/dist/OdePlaylists.apk",
-  "notes": "Actualizaciones OTA preconfiguradas (AlejandroG-code/ode-playlists)"
+  "notes": "UX rediseñada: vibras visuales, artistas con avatar, gráfica real de playlists, ajustes limpios y OTA 100% automático"
 }
