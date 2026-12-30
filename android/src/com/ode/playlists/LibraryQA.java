@@ -163,6 +163,63 @@ public final class LibraryQA {
         return sum;
     }
 
+    /**
+     * Rank artists by TOTAL song appearances across all user playlists
+     * (so an artist appearing 200 times across playlists ranks at #1 with count 200).
+     */
+    public static List<Models.ArtistCount> topArtistsByPlaylistSongs(List<Models.Playlist> playlists, int limit) {
+        if (playlists == null || playlists.isEmpty()) return Collections.emptyList();
+        Map<String, String> display = new HashMap<>();
+        Map<String, Integer> counts = new HashMap<>();
+        Map<String, Set<String>> pls = new HashMap<>();
+        for (Models.Playlist pl : playlists) {
+            for (Models.Track t : pl.tracks) {
+                for (String a : t.artists) {
+                    String clean = a == null ? "" : a.trim();
+                    if (clean.isEmpty()) continue;
+                    String key = normalize(clean);
+                    if (key.isEmpty()) continue;
+                    display.putIfAbsent(key, clean);
+                    counts.put(key, counts.getOrDefault(key, 0) + 1);
+                    pls.computeIfAbsent(key, k -> new HashSet<>()).add(pl.name);
+                }
+            }
+        }
+        List<Models.ArtistCount> out = new ArrayList<>(display.size());
+        for (Map.Entry<String, String> e : display.entrySet()) {
+            List<String> plList = new ArrayList<>(pls.get(e.getKey()));
+            Collections.sort(plList);
+            out.add(new Models.ArtistCount(e.getValue(), counts.get(e.getKey()), plList));
+        }
+        out.sort(Comparator.comparingInt((Models.ArtistCount a) -> -a.trackCount)
+            .thenComparing(a -> a.artist.toLowerCase(Locale.ROOT)));
+        if (limit > 0 && out.size() > limit) {
+            return new ArrayList<>(out.subList(0, limit));
+        }
+        return out;
+    }
+
+    /** Instant local autocomplete over all artists in the user's playlists (prefix matches first, then by count). */
+    public static List<Models.ArtistCount> searchLocalArtists(String rawQuery, List<Models.Playlist> playlists, int limit) {
+        String q = normalize(rawQuery);
+        if (q.isEmpty() || playlists == null || playlists.isEmpty()) return Collections.emptyList();
+        List<Models.ArtistCount> all = topArtistsByPlaylistSongs(playlists, 0);
+        List<Models.ArtistCount> prefix = new ArrayList<>();
+        List<Models.ArtistCount> contains = new ArrayList<>();
+        for (Models.ArtistCount ac : all) {
+            String na = normalize(ac.artist);
+            if (na.startsWith(q)) prefix.add(ac);
+            else if (na.contains(q)) contains.add(ac);
+        }
+        List<Models.ArtistCount> merged = new ArrayList<>(prefix.size() + contains.size());
+        merged.addAll(prefix);
+        merged.addAll(contains);
+        if (limit > 0 && merged.size() > limit) {
+            return new ArrayList<>(merged.subList(0, limit));
+        }
+        return merged;
+    }
+
     public static Models.QueryResult listPlaylistsResult(List<Models.Playlist> playlists) {
         if (playlists == null || playlists.isEmpty()) {
             return new Models.QueryResult(

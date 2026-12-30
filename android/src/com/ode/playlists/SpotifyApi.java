@@ -374,6 +374,30 @@ public final class SpotifyApi {
         return ids;
     }
 
+    /** Predictive artist name search for live autocomplete (capped at Spotify's 10/page limit). */
+    public List<String> searchArtistNames(String query, int limit) throws Exception {
+        String q = query == null ? "" : query.trim();
+        if (q.isEmpty()) return Collections.emptyList();
+        int cap = Math.max(1, Math.min(10, limit));
+        String url = "https://api.spotify.com/v1/search?type=artist&q=" + enc(q) + "&limit=" + cap;
+        JSONObject page = apiGet(url);
+        JSONObject artistsObj = page.optJSONObject("artists");
+        JSONArray items = artistsObj != null ? artistsObj.optJSONArray("items") : null;
+        List<String> names = new ArrayList<>();
+        Set<String> seen = new LinkedHashSet<>();
+        if (items != null) {
+            for (int i = 0; i < items.length(); i++) {
+                JSONObject obj = items.optJSONObject(i);
+                if (obj != null) {
+                    String name = obj.optString("name", "").trim();
+                    String key = name.toLowerCase();
+                    if (!name.isEmpty() && seen.add(key)) names.add(name);
+                }
+            }
+        }
+        return names;
+    }
+
     public List<JSONObject> getArtistAlbums(String artistId, int limit) throws Exception {
         int cap = Math.max(1, Math.min(10, limit));
         String url = "https://api.spotify.com/v1/artists/" + enc(artistId)

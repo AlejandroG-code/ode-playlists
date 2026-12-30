@@ -4,6 +4,17 @@ Todos los cambios relevantes del proyecto (escritorio Linux/Windows y app Androi
 
 ---
 
+## [1.7.0] — 2026-12-30
+
+### Actualizaciones OTA instantáneas (fix caché)
+- Corregido el problema donde las actualizaciones podían quedarse en la versión anterior por la caché de 5 minutos de `raw.githubusercontent.com` (`max-age=300`): ahora `AppUpdater` consulta el SHA del último commit en `api.github.com/repos/AlejandroG-code/ode-playlists/commits/main` y descarga tanto `android/version.json` como `dist/OdePlaylists.apk` usando ese commit inmutable + cabeceras `Cache-Control: no-cache`.
+
+### Top Artistas + Autocompletado Predictivo en Android
+- **Bolitas ordenadas por total de canciones en tus playlists (`LibraryQA.topArtistsByPlaylistSongs`):** ahora se muestran tus Top 15 artistas ordenados por la cantidad total de canciones entre todas tus playlists, indicando debajo de cada bolita cuántas canciones tienes de ese artista (ej. `200 canc.`).
+- **Buscador predictivo con autocompletado en vivo (`SpotifyApi.searchArtistNames` + `LibraryQA.searchLocalArtists`):** al escribir, aparecen al instante sugerencias de tus playlists y resultados predichos en vivo del catálogo de Spotify; tocar cualquier resultado agrega automáticamente su bolita seleccionada a la fila superior (mantén presionada una bolita agregada para quitarla).
+
+---
+
 ## [1.6.0] — 2026-12-30
 
 ### Estilos y Temas (PC y Android)

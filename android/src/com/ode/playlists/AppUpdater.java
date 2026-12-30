@@ -130,7 +130,7 @@ public final class AppUpdater {
 
         ReleaseInfo info;
         if (source.startsWith("https://") || source.startsWith("http://")) {
-            info = fetchManifestUrl(source, null);
+            info = fetchManifestUrl(source, null, null);
         } else if (source.contains("/")) {
             info = fetchFromGithubRepo(source);
         } else {
@@ -140,16 +140,20 @@ public final class AppUpdater {
     }
 
     private ReleaseInfo fetchFromGithubRepo(String ownerRepo) throws Exception {
-        // 1. Try version.json in android/ or repo root (fast, zero GitHub API rate-limit)
+        // Resolve exact latest commit SHA so raw.githubusercontent.com NEVER serves a 5-min stale CDN cache.
+        String ref = resolveLatestCommitSha(ownerRepo);
+        String branchRef = (ref != null && !ref.isEmpty()) ? ref : "main";
+
+        // 1. Try version.json at exact commit SHA (or main/master fallback)
         String[] rawCandidates = {
+            "https://raw.githubusercontent.com/" + ownerRepo + "/" + branchRef + "/android/version.json",
+            "https://raw.githubusercontent.com/" + ownerRepo + "/" + branchRef + "/version.json",
             "https://raw.githubusercontent.com/" + ownerRepo + "/main/android/version.json",
-            "https://raw.githubusercontent.com/" + ownerRepo + "/main/version.json",
-            "https://raw.githubusercontent.com/" + ownerRepo + "/master/android/version.json",
-            "https://raw.githubusercontent.com/" + ownerRepo + "/master/version.json"
+            "https://raw.githubusercontent.com/" + ownerRepo + "/master/android/version.json"
         };
         for (String url : rawCandidates) {
             try {
-                return fetchManifestUrl(url, ownerRepo);
+                return fetchManifestUrl(url, ownerRepo, ref);
             } catch (HttpNotFound ignored) {
             }
         }
@@ -181,14 +185,32 @@ public final class AppUpdater {
         return new ReleaseInfo(0, verName, apkUrl, notes, newer);
     }
 
-    private ReleaseInfo fetchManifestUrl(String url, String ownerRepo) throws Exception {
+    private String resolveLatestCommitSha(String ownerRepo) {
+        try {
+            String body = httpGetString("https://api.github.com/repos/" + ownerRepo + "/commits/main");
+            String sha = new JSONObject(body).optString("sha", "").trim();
+            return sha.length() >= 7 ? sha : null;
+        } catch (Exception ignored) {
+            return null;
+        }
+    }
+
+    private ReleaseInfo fetchManifestUrl(String url, String ownerRepo, String commitSha) throws Exception {
         String body = httpGetString(url);
         JSONObject obj = new JSONObject(body);
         int code = obj.optInt("versionCode", 0);
         String name = stripLeadingV(obj.optString("versionName", obj.optString("version", "")));
         String apkUrl = obj.optString("apkUrl", "").trim();
         if (apkUrl.isEmpty() && ownerRepo != null) {
-            apkUrl = "https://raw.githubusercontent.com/" + ownerRepo + "/main/dist/OdePlaylists.apk";
+            String ref = (commitSha != null && !commitSha.isEmpty()) ? commitSha : "main";
+            apkUrl = "https://raw.githubusercontent.com/" + ownerRepo + "/" + ref + "/dist/OdePlaylists.apk";
+        } else if (ownerRepo != null && commitSha != null && !commitSha.isEmpty()) {
+            // Pin APK download URL to exact commit SHA to bypass Fastly's 5-minute /main/ CDN cache
+            String mainPrefix = "https://raw.githubusercontent.com/" + ownerRepo + "/main/";
+            if (apkUrl.startsWith(mainPrefix)) {
+                apkUrl = "https://raw.githubusercontent.com/" + ownerRepo + "/" + commitSha + "/"
+                    + apkUrl.substring(mainPrefix.length());
+            }
         }
         String notes = obj.optString("notes", "").trim();
         if (apkUrl.isEmpty()) {
@@ -403,9 +425,12 @@ public final class AppUpdater {
         for (int i = 0; i <= maxRedirects; i++) {
             HttpURLConnection conn = (HttpURLConnection) new URL(current).openConnection();
             conn.setInstanceFollowRedirects(false);
+            conn.setUseCaches(false);
             conn.setRequestMethod("GET");
             conn.setRequestProperty("User-Agent", "OdePlaylists-Android");
             conn.setRequestProperty("Accept", "application/json, application/vnd.github+json, */*");
+            conn.setRequestProperty("Cache-Control", "no-cache");
+            conn.setRequestProperty("Pragma", "no-cache");
             conn.setConnectTimeout(15000);
             conn.setReadTimeout(30000);
             int code = conn.getResponseCode();

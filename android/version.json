@@ -1,6 +1,6 @@
 {
-  "versionCode": 9,
-  "versionName": "1.6.0",
+  "versionCode": 10,
+  "versionName": "1.7.0",
   "apkUrl": "https://raw.githubusercontent.com/AlejandroG-code/ode-playlists/main/dist/OdePlaylists.apk",
-  "notes": "35 temas exclusivos (20 Oscuros, 5 Claros, 10 Pastel suave) sincronizados con PC + Changelog integrado"
+  "notes": "Fix OTA sin caché (SHA instantáneo), Top Artistas por total de canciones y buscador predictivo con bolitas"
 }

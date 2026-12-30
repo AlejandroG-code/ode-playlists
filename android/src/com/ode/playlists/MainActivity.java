@@ -16,9 +16,13 @@ import android.graphics.drawable.GradientDrawable;
 import android.net.Uri;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.provider.Settings;
+import android.text.Editable;
 import android.text.InputType;
 import android.text.TextUtils;
+import android.text.TextWatcher;
 import android.util.TypedValue;
 import android.view.Gravity;
 import android.view.View;
@@ -90,6 +94,10 @@ public final class MainActivity extends Activity {
     private PlaylistEngine.BlacklistStore blacklist;
     private UiThemes.Theme theme;
     private final ExecutorService executor = Executors.newSingleThreadExecutor();
+    private final ExecutorService suggestExecutor = Executors.newSingleThreadExecutor();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    private Runnable pendingSuggestRunnable = null;
+    private int suggestSeq = 0;
 
     // App state
     private List<Models.Playlist> playlists = new ArrayList<>();
@@ -108,6 +116,7 @@ public final class MainActivity extends Activity {
     // Create (Discover) simple tap state
     private final Set<Integer> selectedMoodIndices = new LinkedHashSet<>();
     private final Set<String> selectedArtistSeeds = new LinkedHashSet<>();
+    private final List<String> customAddedArtists = new ArrayList<>();
     private String createMode = "normal"; // normal | deep | radar
     private int createCount = 30;
     private String extraSeedText = "";
@@ -143,8 +152,10 @@ public final class MainActivity extends Activity {
 
     // Page 0: Create
     private final LinearLayout[] moodCards = new LinearLayout[MOODS.length];
+    private HorizontalScrollView artistAvatarsScroll;
     private LinearLayout artistAvatarsRow;
     private EditText extraSeedInput;
+    private LinearLayout artistSuggestionsBox;
     private Button modeNormalBtn;
     private Button modeDeepBtn;
     private Button modeRadarBtn;
@@ -251,7 +262,9 @@ public final class MainActivity extends Activity {
     @Override
     protected void onDestroy() {
         super.onDestroy();
+        if (pendingSuggestRunnable != null) mainHandler.removeCallbacks(pendingSuggestRunnable);
         executor.shutdownNow();
+        suggestExecutor.shutdownNow();
     }
 
     @Override
@@ -667,31 +680,76 @@ public final class MainActivity extends Activity {
             page.addView(row, rLp);
         }
 
-        // Step 2: Circular Avatar Row of YOUR Top Artists (EXACT Image 4 "Online Therapy"!)
-        TextView artStep = makeStepLabel("2. O TOCA TUS ARTISTAS");
+        // Step 2: Circular Avatar Row of YOUR Top Artists (ranked by total songs across playlists!)
+        TextView artStep = makeStepLabel("2. TUS ARTISTAS MÁS ESCUCHADOS");
         LinearLayout.LayoutParams asLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         asLp.topMargin = dp(18);
         page.addView(artStep, asLp);
 
-        HorizontalScrollView artScroll = new HorizontalScrollView(this);
-        artScroll.setHorizontalScrollBarEnabled(false);
+        artistAvatarsScroll = new HorizontalScrollView(this);
+        artistAvatarsScroll.setHorizontalScrollBarEnabled(false);
         artistAvatarsRow = new LinearLayout(this);
         artistAvatarsRow.setOrientation(LinearLayout.HORIZONTAL);
-        artScroll.addView(artistAvatarsRow);
+        artistAvatarsScroll.addView(artistAvatarsRow);
         LinearLayout.LayoutParams aScrLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
         aScrLp.topMargin = dp(10);
-        page.addView(artScroll, aScrLp);
+        page.addView(artistAvatarsScroll, aScrLp);
 
-        // Optional search bar (subtle, zero pressure!)
-        extraSeedInput = makePillInput("¿Otro artista en específico? (opcional)");
-        extraSeedInput.setText(extraSeedText);
-        extraSeedInput.setImeOptions(EditorInfo.IME_ACTION_DONE);
+        // Predictive artist search box + live autocomplete suggestions that add a new bolita!
+        LinearLayout searchArtRow = new LinearLayout(this);
+        searchArtRow.setOrientation(LinearLayout.HORIZONTAL);
+        searchArtRow.setGravity(Gravity.CENTER_VERTICAL);
         LinearLayout.LayoutParams exLp = new LinearLayout.LayoutParams(
             ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
-        exLp.topMargin = dp(12);
-        page.addView(extraSeedInput, exLp);
+        exLp.topMargin = dp(10);
+
+        extraSeedInput = makePillInput("Buscar y agregar otro artista…");
+        extraSeedInput.setText(extraSeedText);
+        extraSeedInput.setImeOptions(EditorInfo.IME_ACTION_SEARCH);
+        extraSeedInput.setOnEditorActionListener((v, actionId, event) -> {
+            String raw = extraSeedInput.getText().toString().trim();
+            if (!raw.isEmpty()) {
+                addCustomArtistDot(raw);
+            }
+            hideKeyboard();
+            return true;
+        });
+        extraSeedInput.addTextChangedListener(new TextWatcher() {
+            @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                onArtistSearchChanged(s == null ? "" : s.toString());
+            }
+            @Override public void afterTextChanged(Editable s) {}
+        });
+
+        Button addArtBtn = makePillButton("+ Agregar", true);
+        addArtBtn.setOnClickListener(v -> {
+            String raw = extraSeedInput.getText().toString().trim();
+            if (!raw.isEmpty()) {
+                addCustomArtistDot(raw);
+                hideKeyboard();
+            }
+        });
+
+        LinearLayout.LayoutParams sInLp = new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        sInLp.setMarginEnd(dp(8));
+        searchArtRow.addView(extraSeedInput, sInLp);
+        searchArtRow.addView(addArtBtn, new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        page.addView(searchArtRow, exLp);
+
+        // Live autocomplete predictions container (hidden when empty)
+        artistSuggestionsBox = new LinearLayout(this);
+        artistSuggestionsBox.setOrientation(LinearLayout.VERTICAL);
+        artistSuggestionsBox.setBackground(pillOutlined(theme.card, theme.border, 16, 1.1f));
+        artistSuggestionsBox.setPadding(dp(10), dp(4), dp(10), dp(4));
+        artistSuggestionsBox.setVisibility(View.GONE);
+        LinearLayout.LayoutParams sugLp = new LinearLayout.LayoutParams(
+            ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        sugLp.topMargin = dp(6);
+        page.addView(artistSuggestionsBox, sugLp);
 
         // Step 3: Clean Mode + Track Count Pills
         TextView optStep = makeStepLabel("3. ESTILO Y CANTIDAD");
@@ -792,16 +850,35 @@ public final class MainActivity extends Activity {
         if (artistAvatarsRow == null) return;
         artistAvatarsRow.removeAllViews();
 
-        List<String> topArtists = new ArrayList<>();
-        if (!playlists.isEmpty()) {
-            Models.QueryResult ar = LibraryQA.answer("¿Qué artistas tengo?", playlists);
-            for (int i = 0; i < Math.min(10, ar.artists.size()); i++) {
-                topArtists.add(ar.artists.get(i).artist);
+        List<Models.ArtistCount> ranked = LibraryQA.topArtistsByPlaylistSongs(playlists, 15);
+        // Build ordered display list: custom-added artists first, then top artists by total playlist songs
+        List<String[]> dots = new ArrayList<>();
+        Set<String> seenKeys = new HashSet<>();
+
+        // Map known counts so even custom-added artists show their real playlist count if present
+        java.util.Map<String, Integer> allCounts = new java.util.HashMap<>();
+        for (Models.ArtistCount ac : LibraryQA.topArtistsByPlaylistSongs(playlists, 0)) {
+            allCounts.put(LibraryQA.normalize(ac.artist), ac.trackCount);
+        }
+
+        for (String custom : customAddedArtists) {
+            String key = LibraryQA.normalize(custom);
+            if (seenKeys.add(key)) {
+                Integer cnt = allCounts.get(key);
+                String badge = (cnt != null && cnt > 0) ? (cnt + " canc.") : "Agregado";
+                dots.add(new String[]{custom, badge, "custom"});
             }
         }
-        if (topArtists.isEmpty()) {
+        for (Models.ArtistCount ac : ranked) {
+            String key = LibraryQA.normalize(ac.artist);
+            if (seenKeys.add(key)) {
+                dots.add(new String[]{ac.artist, ac.trackCount + " canc.", "top"});
+            }
+        }
+
+        if (dots.isEmpty()) {
             TextView hint = new TextView(this);
-            hint.setText("Conecta y lee tus playlists en Ajustes para ver tus artistas aquí.");
+            hint.setText("Conecta y lee tus playlists en Ajustes (o busca un artista abajo) para agregar bolitas.");
             hint.setTextColor(theme.muted);
             hint.setTextSize(TypedValue.COMPLEX_UNIT_SP, 12);
             hint.setPadding(dp(4), dp(8), dp(4), dp(8));
@@ -809,18 +886,31 @@ public final class MainActivity extends Activity {
             return;
         }
 
-        for (final String artist : topArtists) {
+        for (final String[] entry : dots) {
+            final String artist = entry[0];
+            final String subText = entry[1];
+            final boolean isCustom = "custom".equals(entry[2]);
             boolean sel = selectedArtistSeeds.contains(artist);
+
             LinearLayout item = new LinearLayout(this);
             item.setOrientation(LinearLayout.VERTICAL);
             item.setGravity(Gravity.CENTER);
             item.setOnClickListener(v -> {
-                selectedMoodIndices.remove(MOODS.length - 1); // unselect random if picking artist
+                selectedMoodIndices.remove(MOODS.length - 1);
                 if (selectedArtistSeeds.contains(artist)) selectedArtistSeeds.remove(artist);
                 else selectedArtistSeeds.add(artist);
                 refreshMoodCardsUi();
                 refreshArtistAvatarsUi();
             });
+            if (isCustom) {
+                item.setOnLongClickListener(v -> {
+                    customAddedArtists.remove(artist);
+                    selectedArtistSeeds.remove(artist);
+                    refreshArtistAvatarsUi();
+                    toast("Quitado: " + artist);
+                    return true;
+                });
+            }
 
             TextView circle = new TextView(this);
             circle.setText(sel ? "✓" : initialsOf(artist));
@@ -829,9 +919,9 @@ public final class MainActivity extends Activity {
             circle.setTypeface(Typeface.DEFAULT_BOLD);
             circle.setTextColor(sel ? theme.accentFg : theme.text);
             circle.setBackground(sel
-                ? circleOutlined(theme.accent, theme.accent, 1.5f)
-                : circleOutlined(theme.card, theme.text, 1.3f));
-            item.addView(circle, new LinearLayout.LayoutParams(dp(54), dp(54)));
+                ? circleOutlined(theme.accent, theme.accent, 1.6f)
+                : circleOutlined(theme.card, isCustom ? theme.secondary : theme.text, 1.4f));
+            item.addView(circle, new LinearLayout.LayoutParams(dp(56), dp(56)));
 
             TextView lbl = new TextView(this);
             lbl.setText(artist);
@@ -841,14 +931,179 @@ public final class MainActivity extends Activity {
             lbl.setTextColor(sel ? theme.accent : theme.text);
             lbl.setTypeface(sel ? Typeface.DEFAULT_BOLD : Typeface.DEFAULT);
             lbl.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
-            lbl.setPadding(0, dp(5), 0, 0);
-            item.addView(lbl, new LinearLayout.LayoutParams(dp(66), ViewGroup.LayoutParams.WRAP_CONTENT));
+            lbl.setPadding(0, dp(4), 0, 0);
+            item.addView(lbl, new LinearLayout.LayoutParams(dp(70), ViewGroup.LayoutParams.WRAP_CONTENT));
+
+            TextView cntTv = new TextView(this);
+            cntTv.setText(subText);
+            cntTv.setSingleLine(true);
+            cntTv.setGravity(Gravity.CENTER);
+            cntTv.setTextColor(theme.muted);
+            cntTv.setTextSize(TypedValue.COMPLEX_UNIT_SP, 9.5f);
+            item.addView(cntTv, new LinearLayout.LayoutParams(dp(70), ViewGroup.LayoutParams.WRAP_CONTENT));
 
             LinearLayout.LayoutParams iLp = new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
             iLp.setMarginEnd(dp(10));
             artistAvatarsRow.addView(item, iLp);
         }
+    }
+
+    private void onArtistSearchChanged(String raw) {
+        if (pendingSuggestRunnable != null) {
+            mainHandler.removeCallbacks(pendingSuggestRunnable);
+            pendingSuggestRunnable = null;
+        }
+        final String q = raw == null ? "" : raw.trim();
+        final int seq = ++suggestSeq;
+        if (q.length() < 2) {
+            if (artistSuggestionsBox != null) {
+                artistSuggestionsBox.removeAllViews();
+                artistSuggestionsBox.setVisibility(View.GONE);
+            }
+            return;
+        }
+
+        // 1. Instant local autocomplete from user's own playlists (0ms!)
+        final List<Models.ArtistCount> localHits = LibraryQA.searchLocalArtists(q, playlists, 4);
+        List<String[]> initial = new ArrayList<>();
+        Set<String> seen = new HashSet<>();
+        for (Models.ArtistCount ac : localHits) {
+            String key = LibraryQA.normalize(ac.artist);
+            if (seen.add(key)) {
+                initial.add(new String[]{ac.artist, ac.trackCount + " canc. en tus playlists"});
+            }
+        }
+        renderArtistSuggestions(initial);
+
+        // 2. Debounced live Spotify catalog autocomplete (300ms) for any artist outside your library
+        if (!api.isConnected()) return;
+        pendingSuggestRunnable = () -> suggestExecutor.execute(() -> {
+            try {
+                List<String> remote = api.searchArtistNames(q, 5);
+                runOnUiThread(() -> {
+                    if (isFinishing() || isDestroyed() || seq != suggestSeq) return;
+                    List<String[]> combined = new ArrayList<>(initial);
+                    for (String name : remote) {
+                        String key = LibraryQA.normalize(name);
+                        if (seen.add(key)) {
+                            combined.add(new String[]{name, "Spotify · Toca para agregar"});
+                        }
+                    }
+                    renderArtistSuggestions(combined);
+                });
+            } catch (Exception ignored) {
+            }
+        });
+        mainHandler.postDelayed(pendingSuggestRunnable, 300);
+    }
+
+    private void renderArtistSuggestions(List<String[]> items) {
+        if (artistSuggestionsBox == null) return;
+        artistSuggestionsBox.removeAllViews();
+        if (items == null || items.isEmpty()) {
+            artistSuggestionsBox.setVisibility(View.GONE);
+            return;
+        }
+        artistSuggestionsBox.setVisibility(View.VISIBLE);
+        int limit = Math.min(6, items.size());
+        for (int i = 0; i < limit; i++) {
+            final String artistName = items.get(i)[0];
+            final String meta = items.get(i)[1];
+
+            LinearLayout row = new LinearLayout(this);
+            row.setOrientation(LinearLayout.HORIZONTAL);
+            row.setGravity(Gravity.CENTER_VERTICAL);
+            row.setPadding(dp(6), dp(9), dp(6), dp(9));
+            row.setOnClickListener(v -> {
+                addCustomArtistDot(artistName);
+                hideKeyboard();
+            });
+
+            TextView badge = new TextView(this);
+            badge.setText(initialsOf(artistName));
+            badge.setGravity(Gravity.CENTER);
+            badge.setTextColor(theme.accentFg);
+            badge.setTextSize(TypedValue.COMPLEX_UNIT_SP, 10);
+            badge.setTypeface(Typeface.DEFAULT_BOLD);
+            badge.setBackground(circleOutlined(theme.accent, theme.accent, 1.0f));
+            LinearLayout.LayoutParams bLp = new LinearLayout.LayoutParams(dp(30), dp(30));
+            bLp.setMarginEnd(dp(10));
+            row.addView(badge, bLp);
+
+            LinearLayout col = new LinearLayout(this);
+            col.setOrientation(LinearLayout.VERTICAL);
+            TextView t1 = new TextView(this);
+            t1.setText(artistName);
+            t1.setTextColor(theme.text);
+            t1.setTextSize(TypedValue.COMPLEX_UNIT_SP, 13.5f);
+            t1.setTypeface(Typeface.DEFAULT_BOLD);
+            col.addView(t1);
+
+            TextView t2 = new TextView(this);
+            t2.setText(meta);
+            t2.setTextColor(theme.muted);
+            t2.setTextSize(TypedValue.COMPLEX_UNIT_SP, 11);
+            col.addView(t2);
+            row.addView(col, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+            TextView plus = new TextView(this);
+            plus.setText("+");
+            plus.setTextColor(theme.accent);
+            plus.setTextSize(TypedValue.COMPLEX_UNIT_SP, 18);
+            plus.setTypeface(Typeface.DEFAULT_BOLD);
+            plus.setPadding(dp(8), 0, dp(4), 0);
+            row.addView(plus);
+
+            artistSuggestionsBox.addView(row);
+            if (i < limit - 1) {
+                View sep = new View(this);
+                sep.setBackgroundColor(theme.border);
+                artistSuggestionsBox.addView(sep, new LinearLayout.LayoutParams(
+                    ViewGroup.LayoutParams.MATCH_PARENT, dp(1)));
+            }
+        }
+    }
+
+    private void addCustomArtistDot(String rawName) {
+        String clean = rawName == null ? "" : rawName.trim();
+        if (clean.isEmpty()) return;
+        String key = LibraryQA.normalize(clean);
+
+        // If already in top artists or custom list, reuse its canonical name and select it
+        String canonical = clean;
+        for (Models.ArtistCount ac : LibraryQA.topArtistsByPlaylistSongs(playlists, 0)) {
+            if (LibraryQA.normalize(ac.artist).equals(key)) {
+                canonical = ac.artist;
+                break;
+            }
+        }
+        boolean existsInCustom = false;
+        for (String existing : customAddedArtists) {
+            if (LibraryQA.normalize(existing).equals(key)) {
+                canonical = existing;
+                existsInCustom = true;
+                break;
+            }
+        }
+        if (!existsInCustom) {
+            customAddedArtists.add(0, canonical);
+        }
+        selectedMoodIndices.remove(MOODS.length - 1);
+        selectedArtistSeeds.add(canonical);
+
+        extraSeedText = "";
+        if (extraSeedInput != null) extraSeedInput.setText("");
+        if (artistSuggestionsBox != null) {
+            artistSuggestionsBox.removeAllViews();
+            artistSuggestionsBox.setVisibility(View.GONE);
+        }
+        refreshMoodCardsUi();
+        refreshArtistAvatarsUi();
+        if (artistAvatarsScroll != null) {
+            artistAvatarsScroll.post(() -> artistAvatarsScroll.smoothScrollTo(0, 0));
+        }
+        toast("Agregado: " + canonical);
     }
 
     private static String initialsOf(String name) {
@@ -1710,7 +1965,11 @@ public final class MainActivity extends Activity {
 
     private void showChangelogDialog() {
         String log =
-            "v1.6.0 — 35 temas exclusivos + Changelog\n"
+            "v1.7.0 — OTA instantáneo sin caché + Top Artistas y Autocompletado\n"
+            + "• Fix de actualizaciones OTA: resuelve el commit exacto de GitHub (SHA) para evitar la caché de 5 min de raw.githubusercontent.com.\n"
+            + "• Bolitas de artistas ordenadas por total de canciones en tus playlists, mostrando cuántas canciones tienes de cada artista.\n"
+            + "• Buscador predictivo con autocompletado local + Spotify en vivo: toca un resultado para agregar su bolita al instante.\n\n"
+            + "v1.6.0 — 35 temas exclusivos + Changelog\n"
             + "• Reemplazados todos los estilos por tus 35 paletas curadas: 20 Oscuros, 5 Claros y 10 Pastel suave (sincronizados con PC).\n"
             + "• Selector de temas agrupado por categoría con vista previa de color primario y secundario.\n"
             + "• Nuevo apartado de Novedades (Changelog) en Ajustes y CHANGELOG.md en el repo.\n\n"
